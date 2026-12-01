@@ -4,21 +4,39 @@ import type { ChatLine } from '../../chat/message'
 import type { AccountLink } from '../../accountProgress'
 
 export const FILTER_WORDS_MAX = 50
-export const FILTER_WORD_MAX = 40
-export const BLOCKED_MAX = 150
+export const FILTER_WORD_MAX = 100
 const NAME_MAX = 25
 
-/** Saved filter words: trimmed, lower-cased for comparing, no blanks or repeats, and within the limits. */
+// ── filter words ─────────────────────────────────────────────────────────────
+
+/** An entry written `/pattern/` (or `/pattern/i`) is a regular expression; anything else is a whole word. */
+const REGEX_ENTRY = /^\/(.+)\/i?$/s
+
+export const isRegexEntry = (entry: string) => REGEX_ENTRY.test(entry)
+
+/** The regex an entry stands for (always case-insensitive), or null when it doesn't compile. */
+function compileRegex(entry: string): RegExp | null {
+  try {
+    return new RegExp(REGEX_ENTRY.exec(entry)![1]!, 'iu')
+  } catch {
+    return null
+  }
+}
+
+/** Saved entries: trimmed, no blanks or repeats, within the limits. Plain words are lower-cased; a regex is kept as typed. */
 export function cleanWords(v: unknown): string[] {
   if (!Array.isArray(v)) return []
   const seen = new Set<string>()
   for (const w of v) {
     const t = typeof w === 'string' ? w.trim().slice(0, FILTER_WORD_MAX) : ''
-    if (t) seen.add(t.toLowerCase())
+    if (t) seen.add(isRegexEntry(t) ? t : t.toLowerCase())
     if (seen.size >= FILTER_WORDS_MAX) break
   }
   return [...seen]
 }
+
+/** The regex entries that don't compile (they're ignored by `wordFilter`). */
+export const invalidWords = (words: string[]) => words.filter((w) => isRegexEntry(w) && !compileRegex(w))
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -28,48 +46,68 @@ export function lineText(line: ChatLine): string {
 }
 
 /**
- * A test for lines to hide: true when one of `words` appears in the message as a whole word (case-insensitive, so
- * "ass" doesn't hide "class"). Null when there are no words.
- * shortcut: whole words only, no patterns; add a `*` wildcard or regex entries when someone asks for them.
+ * A test for lines to hide, built once from the entries: true when a plain word appears in the message as a whole
+ * word (case-insensitive, so "ass" doesn't hide "class") or a `/regex/` entry matches. A regex that doesn't compile
+ * is ignored. Null when nothing is left to match.
  */
 export function wordFilter(words: string[]): ((line: ChatLine) => boolean) | null {
   const clean = cleanWords(words)
-  if (!clean.length) return null
-  const re = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${clean.map(escape).join('|')})(?![\\p{L}\\p{N}_])`, 'iu')
-  return (line) => re.test(lineText(line))
+  const plain = clean.filter((w) => !isRegexEntry(w))
+  const tests: RegExp[] = clean.filter(isRegexEntry).map(compileRegex).filter((r): r is RegExp => !!r)
+  if (plain.length) tests.push(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${plain.map(escape).join('|')})(?![\\p{L}\\p{N}_])`, 'iu'))
+  if (!tests.length) return null
+  return (line) => {
+    const text = lineText(line)
+    return tests.some((re) => re.test(text))
+  }
 }
 
-/** A blocked chatter: by Twitch user id when the chat has it, and by username; either one matches their lines. */
+// ── blocked chatters ─────────────────────────────────────────────────────────
+
+/**
+ * A blocked chatter: by Twitch user id when the chat has it, and by username; either one matches their lines.
+ * Unblocking keeps the entry as a tombstone (`gone`) so the change wins over an older block in another browser.
+ */
 export interface Blocked {
   id?: string
   login?: string
   /** What the unblock list shows. */
   name: string
+  /** When it was last blocked or unblocked (ms); 0 for a list saved before this was recorded. */
+  at: number
+  /** Unblocked: kept only so the account and other browsers learn of it. */
+  gone?: true
 }
 
+/** Tombstones older than this are dropped. */
+export const TOMBSTONE_DAYS = 90
+/** Entries kept in all (tombstones included), well inside what the account's presets hold (see BlockedSync). */
+export const BLOCKED_MAX = 3000
+
 /** What to block for a line, or null when it can't say who sent it (a VOD-recording chatter with no plain username). */
-export function blockedFrom(line: ChatLine): Blocked | null {
+export function blockedFrom(line: ChatLine, now = Date.now()): Blocked | null {
   const id = line.userId || undefined
   const login = line.login?.toLowerCase() || undefined
   if (!id && !login) return null
-  return { ...(id && { id }), ...(login && { login }), name: (line.user || login || id || '').slice(0, NAME_MAX) }
+  return { ...(id && { id }), ...(login && { login }), name: (line.user || login || id || '').slice(0, NAME_MAX), at: now }
 }
 
-export const matches = (b: Blocked, o: Pick<Blocked, 'id' | 'login'>) =>
+export const matches = (b: Pick<Blocked, 'id' | 'login'>, o: Pick<Blocked, 'id' | 'login'>) =>
   (!!b.id && b.id === o.id) || (!!b.login && b.login === o.login)
 
+/** Whether a line comes from one of `list` (the entries still blocked; tombstones don't count). */
 export function isBlocked(list: Blocked[], line: ChatLine): boolean {
   const who = { id: line.userId || undefined, login: line.login?.toLowerCase() || undefined }
-  return list.some((b) => matches(b, who))
+  return list.some((b) => !b.gone && matches(b, who))
 }
 
 /** The key the unblock list uses for an entry. */
 export const blockKey = (b: Blocked) => (b.id ? `id:${b.id}` : `login:${b.login}`)
 
-/** A saved block list: only well-formed entries, no repeats, at most BLOCKED_MAX. */
-export function cleanBlocked(v: unknown): Blocked[] {
+/** A saved block list: well-formed entries only, no repeats, old tombstones dropped. An entry without a time is 0. */
+export function cleanBlocked(v: unknown, now = Date.now()): Blocked[] {
   if (!Array.isArray(v)) return []
-  return mergeBlocked([], v.map(toBlocked).filter((b): b is Blocked => !!b))
+  return mergeBlocked([], v.map(toBlocked).filter((b): b is Blocked => !!b), now)
 }
 
 function toBlocked(v: unknown): Blocked | null {
@@ -79,51 +117,113 @@ function toBlocked(v: unknown): Blocked | null {
   const id = str(o.id, 20)
   const login = str(o.login, NAME_MAX)?.toLowerCase()
   if (!id && !login) return null
-  return { ...(id && { id }), ...(login && { login }), name: str(o.name, NAME_MAX) ?? login ?? id! }
+  const at = typeof o.at === 'number' && Number.isFinite(o.at) && o.at > 0 ? Math.floor(o.at) : 0
+  return { ...(id && { id }), ...(login && { login }), name: str(o.name, NAME_MAX) ?? login ?? id!, at, ...(o.gone === true && { gone: true as const }) }
 }
 
-/** Everyone in `a` and `b` once; an entry that shares an id or username with an earlier one fills its gaps. */
-export function mergeBlocked(a: Blocked[], b: Blocked[]): Blocked[] {
+/**
+ * Everyone in `a` and `b` once. An entry sharing an id or username with an earlier one is the same chatter: the
+ * later change (block or unblock) wins, and the ids and usernames are joined. Tombstones past TOMBSTONE_DAYS go.
+ */
+export function mergeBlocked(a: Blocked[], b: Blocked[], now = Date.now()): Blocked[] {
   const out: Blocked[] = []
   for (const e of [...a, ...b]) {
     const same = out.find((x) => matches(x, e))
-    if (same) {
-      same.id ??= e.id
-      same.login ??= e.login
-    } else if (out.length < BLOCKED_MAX) out.push({ ...e })
+    if (!same) {
+      out.push({ ...e })
+      continue
+    }
+    const win = e.at > same.at ? e : same
+    const id = same.id ?? e.id
+    const login = same.login ?? e.login
+    same.name = win.name
+    same.at = win.at
+    if (win.gone) same.gone = true
+    else delete same.gone
+    if (id) same.id = id
+    if (login) same.login = login
   }
-  return out
+  const cutoff = now - TOMBSTONE_DAYS * 86_400_000
+  return out.filter((e) => !(e.gone && e.at < cutoff)).slice(0, BLOCKED_MAX)
 }
 
-/** vex-auth's presets (`/v2/presets/{kind}/{name}`) hold the signed-in viewer's list: one preset, `{ users: [...] }`. */
-const PRESET = '/v2/presets/vods.chat/blocked'
-const PRESETS = '/v2/presets/vods.chat'
+// ── syncing with the account ─────────────────────────────────────────────────
+
+/**
+ * vex-auth's presets (`/v2/presets/{kind}/{name}`) hold the signed-in viewer's list, split into parts
+ * `part-001`, `part-002`… of `{ users: [...] }`, each under PART_BYTES of JSON (the service allows 16,384 a value and
+ * 50 presets a kind). An entry is about 90 bytes (200 in the worst case), so a part holds ~170 chatters and the
+ * 50 parts ~8,500 (3,700 worst case); BLOCKED_MAX keeps the list inside that.
+ */
+const KIND = 'vods.chat.blocked'
+export const PART_BYTES = 15_000
+const PARTS_MAX = 50
+const partName = (i: number) => `part-${String(i + 1).padStart(3, '0')}`
+const bytes = (s: string) => new TextEncoder().encode(s).length
+
+/** The list cut into parts of at most PART_BYTES of JSON each (at least one, possibly empty). */
+export function chunkBlocked(list: Blocked[]): Blocked[][] {
+  const parts: Blocked[][] = [[]]
+  let size = 0
+  for (const e of list) {
+    const n = bytes(JSON.stringify(e)) + 1
+    if (size + n > PART_BYTES && parts.at(-1)!.length) {
+      parts.push([])
+      size = 0
+    }
+    parts.at(-1)!.push(e)
+    size += n
+  }
+  return parts.slice(0, PARTS_MAX)
+}
 
 export class BlockedSync {
+  /** What the account is known to hold, by part name: only changed parts are sent, and spare ones deleted. */
+  private known: Map<string, string> | null = null
+
   constructor(private readonly account: AccountLink) {}
 
-  /** The account's list; null when signed out or the service can't be reached. */
+  /** The account's list, from all its parts; null when signed out or the service can't be reached. */
   async load(): Promise<Blocked[] | null> {
     if (!this.account.signedIn()) return null
     try {
-      const res = await this.account.request(PRESETS)
+      const res = await this.account.request(`/v2/presets/${KIND}`)
       if (!res.ok) return null
       const body = (await res.json()) as { items?: { name: string; value?: { users?: unknown } }[] }
-      return cleanBlocked(body.items?.find((i) => i.name === 'blocked')?.value?.users)
+      const parts = (body.items ?? []).filter((i) => /^part-\d+$/.test(i.name)).sort((a, b) => a.name.localeCompare(b.name))
+      this.known = new Map(parts.map((p) => [p.name, JSON.stringify(p.value?.users ?? [])]))
+      return mergeBlocked([], parts.flatMap((p) => cleanBlocked(p.value?.users)))
     } catch {
       return null
     }
   }
 
+  /** Writes the changed parts and removes the ones the list no longer fills. False when something failed. */
   async save(list: Blocked[]): Promise<boolean> {
     if (!this.account.signedIn()) return false
+    if (!this.known && (await this.load()) === null) return false
+    const known = this.known!
     try {
-      const res = await this.account.request(PRESET, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ value: { users: list } }),
-      })
-      return res.ok
+      const parts = chunkBlocked(list)
+      for (const [i, users] of parts.entries()) {
+        const name = partName(i)
+        const json = JSON.stringify(users)
+        if (known.get(name) === json) continue
+        const res = await this.account.request(`/v2/presets/${KIND}/${name}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ value: { users } }),
+        })
+        if (!res.ok) return false
+        known.set(name, json)
+      }
+      const keep = new Set(parts.map((_, i) => partName(i)))
+      for (const name of [...known.keys()].filter((n) => !keep.has(n))) {
+        const res = await this.account.request(`/v2/presets/${KIND}/${name}`, { method: 'DELETE' })
+        if (!res.ok) return false
+        known.delete(name)
+      }
+      return true
     } catch {
       return false
     }

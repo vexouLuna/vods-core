@@ -8,7 +8,7 @@ import { ChatLine, UserCard } from '@vex/platform-web/vue'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import EmoteMenu from './EmoteMenu.vue'
 import { useBlocked } from '../composables/useBlocked'
-import { blockKey, blockedFrom, isBlocked, wordFilter, FILTER_WORDS_MAX, FILTER_WORD_MAX } from '../lib/chatFilter'
+import { blockKey, blockedFrom, invalidWords, isBlocked, isRegexEntry, wordFilter, FILTER_WORDS_MAX, FILTER_WORD_MAX } from '../lib/chatFilter'
 import { DELAY_LIMIT, WIDTH_DEFAULT, WIDTH_MAX, WIDTH_MIN, type ChatSettings } from '../composables/useChatSettings'
 
 const props = defineProps<{
@@ -29,8 +29,16 @@ const emit = defineEmits<{ hide: [] }>()
 
 const blocked = useBlocked()
 /** What's shown: without lines that have a filtered word or come from a blocked chatter. */
+// Compiled when the words change, not per message.
+const hideWords = computed(() => wordFilter(props.settings.filterWords))
+const badWords = computed(() => invalidWords(props.settings.filterWords))
+/** Refuses what the filter couldn't use: too long, or a /regex/ that doesn't compile. */
+function checkWord(v: string): string | null {
+  if (v.length > FILTER_WORD_MAX) return `At most ${FILTER_WORD_MAX} characters`
+  return isRegexEntry(v.trim()) && invalidWords([v.trim()]).length ? 'Not a valid regular expression' : null
+}
 const shown = computed(() => {
-  const hide = wordFilter(props.settings.filterWords)
+  const hide = hideWords.value
   const users = blocked.users
   if (!hide && !users.length) return props.messages
   return props.messages.filter((m) => !(hide?.(m) ?? false) && !isBlocked(users, m))
@@ -183,7 +191,9 @@ const sizeOpts = [
           </div>
           <div class="set col">
             <label for="chat-filter">Filter words <span class="vods-muted small">hides messages with them</span></label>
-            <UiTagInput id="chat-filter" v-model="settings.filterWords" allow-new :max="FILTER_WORDS_MAX" :validate="(v) => (v.length > FILTER_WORD_MAX ? `At most ${FILTER_WORD_MAX} characters` : null)" placeholder="add a word…" />
+            <UiTagInput id="chat-filter" v-model="settings.filterWords" allow-new :max="FILTER_WORDS_MAX" :validate="checkWord" :invalid="!!badWords.length" placeholder="add a word or /regex/…" />
+            <span class="vods-muted small">Whole words, any case. Write a regular expression between slashes: /pattern/</span>
+            <span v-if="badWords.length" class="warn small" role="note">Ignored, not a valid regex: {{ badWords.join(', ') }}</span>
           </div>
           <div class="set col">
             <label for="chat-blocked">Blocked users <span class="vods-muted small">remove one to unblock</span></label>
