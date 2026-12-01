@@ -7,6 +7,8 @@ import { toClock, type ChatLine as Line, type ChatMessage, type ChatSource, type
 import { ChatLine, UserCard } from '@vex/platform-web/vue'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import EmoteMenu from './EmoteMenu.vue'
+import { useBlocked } from '../composables/useBlocked'
+import { blockKey, blockedFrom, isBlocked, wordFilter, FILTER_WORDS_MAX, FILTER_WORD_MAX } from '../lib/chatFilter'
 import { DELAY_LIMIT, WIDTH_DEFAULT, WIDTH_MAX, WIDTH_MIN, type ChatSettings } from '../composables/useChatSettings'
 
 const props = defineProps<{
@@ -24,6 +26,20 @@ const props = defineProps<{
   served?: ChatSource | null
 }>()
 const emit = defineEmits<{ hide: [] }>()
+
+const blocked = useBlocked()
+/** What's shown: without lines that have a filtered word or come from a blocked chatter. */
+const shown = computed(() => {
+  const hide = wordFilter(props.settings.filterWords)
+  const users = blocked.users
+  if (!hide && !users.length) return props.messages
+  return props.messages.filter((m) => !(hide?.(m) ?? false) && !isBlocked(users, m))
+})
+const blockedOpts = computed(() => blocked.users.map((b) => ({ value: blockKey(b), label: b.name })))
+const unblockAll = (keys: string[]) => {
+  for (const b of [...blocked.users]) if (!keys.includes(blockKey(b))) blocked.unblock(b)
+}
+const noFilter = computed(() => !!props.messages.length && !shown.value.length)
 
 const lines = ref<HTMLElement | null>(null)
 const following = ref(true)
@@ -52,7 +68,7 @@ function toggleCard(line: Line, anchor: HTMLElement) {
   card.value = card.value?.anchor === anchor ? null : { line, anchor }
 }
 
-watch([() => props.messages, menu, card], async () => {
+watch([shown, menu, card], async () => {
   if (!following.value || menu.value || card.value) return
   await nextTick()
   if (lines.value) lines.value.scrollTop = lines.value.scrollHeight
@@ -117,7 +133,7 @@ const sizeOpts = [
 <template>
   <aside class="chat" :class="`size-${settings.size}`" aria-label="Chat replay">
     <div class="head">
-      <UiButton size="sm" variant="ghost" icon label="Hide chat" @click="emit('hide')">⇥</UiButton>
+      <UiButton size="sm" variant="ghost" icon label="Hide chat" @click="emit('hide')">{{ settings.flip ? '⇤' : '⇥' }}</UiButton>
       <span class="vods-eyebrow">Chat replay</span>
       <span class="spacer"></span>
       <UiChip v-if="settings.delay" clickable tone="accent" class="vods-mono" title="Chat delay: click to reset" @click="settings.delay = 0">
@@ -161,6 +177,19 @@ const sizeOpts = [
             </span>
           </div>
           <div class="set"><span>Text size</span><UiSegmented v-model="settings.size" :options="sizeOpts" label="Text size" /></div>
+          <div class="set">
+            <label for="chat-flip">Flip chat side <span class="vods-muted small">left, or above the video on phones</span></label>
+            <UiSwitch id="chat-flip" v-model="settings.flip" />
+          </div>
+          <div class="set col">
+            <label for="chat-filter">Filter words <span class="vods-muted small">hides messages with them</span></label>
+            <UiTagInput id="chat-filter" v-model="settings.filterWords" allow-new :max="FILTER_WORDS_MAX" :validate="(v) => (v.length > FILTER_WORD_MAX ? `At most ${FILTER_WORD_MAX} characters` : null)" placeholder="add a word…" />
+          </div>
+          <div class="set col">
+            <label for="chat-blocked">Blocked users <span class="vods-muted small">remove one to unblock</span></label>
+            <UiTagInput v-if="blockedOpts.length" id="chat-blocked" :model-value="blockedOpts.map((o) => o.value)" :options="blockedOpts" @update:model-value="unblockAll" />
+            <span v-else class="vods-muted small">Nobody. Block someone from their name's card.</span>
+          </div>
           <div class="set col">
             <span>Chat width <span class="vods-muted small">on phones chat sits below</span></span>
             <UiSegmented v-model="widthMode" :options="widthOpts" label="Chat width" />
@@ -178,9 +207,10 @@ const sizeOpts = [
       <p v-if="error" class="note vods-muted">Chat didn't load ({{ error }}). It tries again as the video plays.</p>
       <p v-else-if="noChat" class="note vods-muted">This VOD has no chat recording.</p>
       <p v-else-if="loading && !messages.length" class="note vods-muted"><UiSpinner :size="12" /> Loading chat…</p>
+      <p v-else-if="noFilter" class="note vods-muted">Every message here is filtered or blocked.</p>
       <p v-else-if="!messages.length" class="note vods-muted">{{ playing ? 'No messages at this point yet.' : 'Chat replays along with the video. Press play to start it.' }}</p>
       <ChatLine
-        v-for="m in messages"
+        v-for="m in shown"
         :key="m.id"
         class="line"
         :line="m"
@@ -198,7 +228,11 @@ const sizeOpts = [
       </ChatLine>
     </div>
     <EmoteMenu v-if="menu" :token="menu.token" :anchor="menu.anchor" :enabled="settings.emotes" @close="menu = null" />
-    <UserCard v-if="card" :line="card.line" :anchor="card.anchor" :colors="settings.colors" @close="card = null" />
+    <UserCard v-if="card" :line="card.line" :anchor="card.anchor" :colors="settings.colors" @close="card = null">
+      <template #actions="{ line, close }">
+        <UiButton v-if="blockedFrom(line)" size="sm" variant="ghost" :disabled="blocked.full" :title="blocked.full ? 'The block list is full' : undefined" @click="blocked.block(line); close()">Block</UiButton>
+      </template>
+    </UserCard>
     <UiButton v-if="!following" class="jump" size="sm" variant="primary" @click="toBottom">↓ Latest messages</UiButton>
   </aside>
 </template>
