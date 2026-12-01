@@ -340,6 +340,23 @@ const emoteRows = new Map<string, Json | null>()
 const hidden = new Set<string>()
 /** Games rows edited in the mock, by VOD id (the rest come from the public API). */
 const audit: Json[] = []
+// Fake viewer reports of chat messages, newest first (GET /api/v2/chat-reports).
+const chatReports = (() => {
+  const now = Date.now()
+  const rows: { who: [string, string | null, string]; vod: string; at: number; reason: string; note: string | null; text: string; ip: string | null; ago: number }[] = [
+    { who: ['login:spammer99', '1001', 'Spammer99'], vod: '2703890458', at: 2110.4, reason: 'spam', note: 'same link every minute', text: 'buy followers at example dot com', ip: '203.0.113.9', ago: 3 },
+    { who: ['login:spammer99', '1001', 'Spammer99'], vod: '2703890458', at: 2230, reason: 'spam', note: null, text: 'buy followers at example dot com', ip: '198.51.100.4', ago: 20 },
+    { who: ['login:grumpy_gus', '1002', 'Grumpy_Gus'], vod: '2703890458', at: 5504.8, reason: 'harassment', note: 'keeps targeting one chatter', text: 'nobody wants you here', ip: '203.0.113.9', ago: 90 },
+    { who: ['login:spammer99', '1001', 'Spammer99'], vod: '2698001122', at: 612, reason: 'spam', note: null, text: 'free skins', ip: null, ago: 24 * 100 },
+    { who: ['name:ケーキちゃん', null, 'ケーキちゃん'], vod: '2698001122', at: 9020, reason: 'other', note: 'not sure this is allowed', text: 'spoilers for the ending of the game', ip: '192.0.2.77', ago: 60 * 24 * 2 },
+  ]
+  return rows.map((r, i) => ({
+    id: rows.length - i, vod_id: r.vod, offset_seconds: r.at, source: i % 2 ? 'bot' : 'replay', message_id: `mock-${i}`,
+    user_key: r.who[0], user_id: r.who[1], user_login: r.who[0].startsWith('login:') ? r.who[0].slice(6) : null, display_name: r.who[2],
+    message_text: r.text, reason: r.reason, note: r.note, reporter_ip: r.ip, ip_purged: r.ip === null,
+    created_at: new Date(now - r.ago * 60_000).toISOString(),
+  }))
+})()
 let auditId = 0
 // The linked ad-free Twitch account (never a token: the worker keeps that) and device flows by id → polls so far.
 let viewer: { login: string; method: 'device' | 'paste'; connectedAt: string } | null = null
@@ -1583,6 +1600,32 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
           job.state = 'queued'
           log(job, `Censor review: ${b.decision}; resumed`)
           return send(res, 200, { message: `Job ${job.id} resumed at step ${job.step} (${b.decision})` })
+        }
+
+        // ---- chat reports (GET /api/v2/chat-reports[/users]; the cursor is the last id or index served) ----
+        if (path === '/api/v2/chat-reports/users' && method === 'GET') {
+          const from = Number(url.searchParams.get('cursor')) || 0
+          const limit = Math.min(Number(url.searchParams.get('limit')) || 50, 500)
+          const keys = [...new Set(chatReports.map((r) => r.user_key))]
+          const users = keys.map((k) => {
+            const mine = chatReports.filter((r) => r.user_key === k)
+            const latest = mine[0]! // newest first
+            return {
+              user_key: k, user_id: latest.user_id, user_login: latest.user_login, display_name: latest.display_name,
+              report_count: mine.length, reporter_count: new Set(mine.map((r) => r.reporter_ip).filter(Boolean)).size,
+              latest_report_id: latest.id, latest_report_at: latest.created_at,
+            }
+          }).sort((a, b) => b.latest_report_id - a.latest_report_id)
+          const items = users.slice(from, from + limit)
+          return send(res, 200, { items, next_cursor: from + limit < users.length ? String(from + limit) : null })
+        }
+        if (path === '/api/v2/chat-reports' && method === 'GET') {
+          const before = Number(url.searchParams.get('cursor')) || Infinity
+          const limit = Math.min(Number(url.searchParams.get('limit')) || 50, 500)
+          const key = url.searchParams.get('user_key')
+          const rows = chatReports.filter((r) => r.id < before && (!key || r.user_key === key))
+          const items = rows.slice(0, limit)
+          return send(res, 200, { items, next_cursor: rows.length > limit ? String(items.at(-1)!.id) : null })
         }
 
         // ---- storage ----

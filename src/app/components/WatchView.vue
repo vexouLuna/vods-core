@@ -464,6 +464,7 @@ const marks = computed<TimelineMark[]>(() =>
         :playing="playing"
         :sources="replay.sources.value"
         :served="replay.served.value"
+        :vod-id="vod.id"
         @hide="chat.open = false"
       />
     </div>

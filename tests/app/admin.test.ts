@@ -172,6 +172,23 @@ describe('AdminClient: VODs, settings and storage', () => {
   })
 })
 
+describe('AdminClient chat reports', () => {
+  it('lists reported users, and one user reports by key, paged', async () => {
+    const fetch = fakeFetch(200, { items: [], next_cursor: null })
+    const c = new AdminClient({ base: '', fetch })
+    await c.chatReportUsers()
+    await c.chatReportUsers('50')
+    await c.chatReports('login:someone', '118')
+    await c.chatReports()
+    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      ['/api/v2/chat-reports/users?limit=50', 'GET'],
+      ['/api/v2/chat-reports/users?limit=50&cursor=50', 'GET'],
+      ['/api/v2/chat-reports?user_key=login%3Asomeone&limit=50&cursor=118', 'GET'],
+      ['/api/v2/chat-reports?limit=50', 'GET'],
+    ])
+  })
+})
+
 describe('followedGames', () => {
   it('reads both shapes of auto', () => {
     expect(followedGames({ game_ids: ['1', '2'] })).toEqual(['1', '2'])

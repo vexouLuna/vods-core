@@ -42,6 +42,7 @@ export {
   type ModifierEffect,
 } from './chat/emotes'
 export { tokenize, resolveBadges, toChatMessage, loginOf, chatName, removalNote, type ChatLine, type NameMode, type Removal, type Token, type EmoteToken, type GifToken, type EmoteLayer, type Modifier, type Badge, type ChatMessage } from './chat/message'
+export { CHAT_REPORT_REASONS, CHAT_REPORT_LABELS, CHAT_REPORT_NOTE_MAX, type ChatReportReason, type ChatReportBody } from './chat/report'
 export { ChatReplay, type CommentSource, type ReplayOptions, type ReplayUpdate } from './chat/replay'
 
 export { LocalProgressStore, isFinished, isResumable, resumeAt, resumeProgress, type Progress, type ResumeOptions, type ProgressStore, type SaveStatus, type KeyValueStorage, type LocalProgressOptions } from './progress'
