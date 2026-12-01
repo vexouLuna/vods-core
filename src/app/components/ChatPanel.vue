@@ -192,7 +192,7 @@ const sizeOpts = [
           <div class="set col">
             <label for="chat-filter">Filter words <span class="vods-muted small">hides messages with them</span></label>
             <UiTagInput id="chat-filter" v-model="settings.filterWords" allow-new :max="FILTER_WORDS_MAX" :validate="checkWord" :invalid="!!badWords.length" placeholder="add a word or /regex/…" />
-            <span class="vods-muted small">Whole words, any case. Write a regular expression between slashes: /pattern/</span>
+            <span class="vods-muted small">Whole words, any case. A regular expression goes between slashes: /pattern/ (a comma ends an entry, so write {3} for {3,})</span>
             <span v-if="badWords.length" class="warn small" role="note">Ignored, not a valid regex: {{ badWords.join(', ') }}</span>
           </div>
           <div class="set col">
