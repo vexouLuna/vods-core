@@ -1,5 +1,12 @@
 # @vex/vods-core
 
+## 0.51.0
+
+### Minor Changes
+
+- cd95b3f: Chat replay: a viewer's own filter words hide messages (whole words, any case; an entry written `/pattern/` is a regular expression, and one that doesn't compile is ignored and flagged; entries are typed one per Enter (`UiTagInput` with `comma-splits` off, which needs vex-ui and keeki-vods with that prop: on older ones a comma still splits an entry), so a regex can hold a comma, and pasted lines add one each; a regex with a repeat inside a repeat, like `(a+)+`, is refused, each pattern reads at most 500 characters of a message, and one that takes over 20 ms on a message is switched off and flagged), a "Flip chat side" setting puts chat on the left (above the video on phones), and Block in a chatter's user card hides their lines. The block list is kept in the browser, and synced to the account through vex-auth presets (kind `vods.chat.blocked`, split into parts so it has no small cap) while signed in. Each block or unblock is dated, so the later change wins between browsers; unblocks are kept as tombstones for 90 days. Blocked users are listed in the chat settings, where they can be unblocked.
+- d9b760c: Chat replay: a Report button in a chatter's user card (next to Block) sends a viewer's report of that message to the archive (a reason and an optional note, no account needed; `ArchiveClient.reportChat`). New Manage page `/manage/reports` (the `reports` page of `createVodsApp`'s Manage set, for a worker with `/api/v2/chat-reports`) lists reported users and, for each, the reports: where in the VOD (a link to the watch page at that time), the reason, the note, the message and the reporter's address or "purged".
+
 ## 0.50.2
 
 ### Patch Changes
