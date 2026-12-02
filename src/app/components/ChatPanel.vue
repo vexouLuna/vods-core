@@ -8,7 +8,8 @@ import { ChatLine, UserCard } from '@vex/platform-web/vue'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import EmoteMenu from './EmoteMenu.vue'
 import { useBlocked } from '../composables/useBlocked'
-import { blockKey, blockedFrom, invalidWords, isBlocked, isRegexEntry, wordFilter, FILTER_WORDS_MAX, FILTER_WORD_MAX } from '../lib/chatFilter'
+import { blockKey, blockedFrom, entryProblem, entryProblems, isBlocked, wordFilter, FILTER_WORDS_MAX, FILTER_WORD_MAX } from '../lib/chatFilter'
+import WordListInput from './WordListInput.vue'
 import { DELAY_LIMIT, WIDTH_DEFAULT, WIDTH_MAX, WIDTH_MIN, type ChatSettings } from '../composables/useChatSettings'
 
 const props = defineProps<{
@@ -29,13 +30,28 @@ const emit = defineEmits<{ hide: [] }>()
 
 const blocked = useBlocked()
 /** What's shown: without lines that have a filtered word or come from a blocked chatter. */
-// Compiled when the words change, not per message.
-const hideWords = computed(() => wordFilter(props.settings.filterWords))
-const badWords = computed(() => invalidWords(props.settings.filterWords))
-/** Refuses what the filter couldn't use: too long, or a /regex/ that doesn't compile. */
+// Compiled when the words change, not per message. A regex that turns out slow on a message is switched off by the
+// filter and listed here (set after the fact, so the list can change what's shown without a loop).
+const slow = ref<string[]>([])
+watch(() => props.settings.filterWords, () => (slow.value = []))
+const hideWords = computed(() =>
+  wordFilter(props.settings.filterWords, (entry) => queueMicrotask(() => { if (!slow.value.includes(entry)) slow.value = [...slow.value, entry] })),
+)
+const WHY = {
+  invalid: 'Not a valid regular expression, so it is ignored.',
+  risky: 'A repeat inside a repeat, like (a+)+, can freeze the page, so it is ignored.',
+  slow: 'This pattern took too long on a message, so it is switched off.',
+}
+/** The entries the filter isn't using, with why. */
+const wordProblems = computed<Record<string, string>>(() => ({
+  ...Object.fromEntries(Object.entries(entryProblems(props.settings.filterWords)).map(([w, p]) => [w, WHY[p]])),
+  ...Object.fromEntries(slow.value.map((w) => [w, WHY.slow])),
+}))
+/** Refuses what the filter couldn't use: too long, or a /regex/ that doesn't compile or is risky. */
 function checkWord(v: string): string | null {
   if (v.length > FILTER_WORD_MAX) return `At most ${FILTER_WORD_MAX} characters`
-  return isRegexEntry(v.trim()) && invalidWords([v.trim()]).length ? 'Not a valid regular expression' : null
+  const p = entryProblem(v.trim())
+  return p ? WHY[p].replace(', so it is ignored.', '.') : null
 }
 const shown = computed(() => {
   const hide = hideWords.value
@@ -191,9 +207,8 @@ const sizeOpts = [
           </div>
           <div class="set col">
             <label for="chat-filter">Filter words <span class="vods-muted small">hides messages with them</span></label>
-            <UiTagInput id="chat-filter" v-model="settings.filterWords" allow-new :max="FILTER_WORDS_MAX" :validate="checkWord" :invalid="!!badWords.length" placeholder="add a word or /regex/…" />
-            <span class="vods-muted small">Whole words, any case. A regular expression goes between slashes: /pattern/ (a comma ends an entry, so write {3} for {3,})</span>
-            <span v-if="badWords.length" class="warn small" role="note">Ignored, not a valid regex: {{ badWords.join(', ') }}</span>
+            <WordListInput id="chat-filter" v-model="settings.filterWords" :max="FILTER_WORDS_MAX" :validate="checkWord" :problems="wordProblems" placeholder="add a word or /regex/, then Enter" />
+            <span class="vods-muted small">Whole words, any case. Between slashes it's a regular expression: /pattern/. Click an entry to remove it.</span>
           </div>
           <div class="set col">
             <label for="chat-blocked">Blocked users <span class="vods-muted small">remove one to unblock</span></label>

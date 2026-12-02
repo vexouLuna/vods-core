@@ -35,8 +35,53 @@ export function cleanWords(v: unknown): string[] {
   return [...seen]
 }
 
-/** The regex entries that don't compile (they're ignored by `wordFilter`). */
-export const invalidWords = (words: string[]) => words.filter((w) => isRegexEntry(w) && !compileRegex(w))
+/**
+ * Why a regex entry can't be used, or null. `invalid`: it doesn't compile. `risky`: a repeated group that itself
+ * repeats or has alternatives, like `(a+)+` or `(a|aa)*`, which can take exponential time on a message (a "ReDoS").
+ * Plain words are always fine.
+ */
+export type EntryProblem = 'invalid' | 'risky'
+
+export function entryProblem(entry: string): EntryProblem | null {
+  if (!isRegexEntry(entry)) return null
+  if (!compileRegex(entry)) return 'invalid'
+  return isRisky(REGEX_ENTRY.exec(entry)![1]!) ? 'risky' : null
+}
+
+/**
+ * Whether a pattern repeats something that can match in more than one way: a group with an unbounded repeat or an
+ * alternative inside, followed by an unbounded repeat. A scan, not a proof: it also refuses a few harmless ones
+ * (`(a|b)+`, which can be written `[ab]+`), and leaves slow-but-polynomial ones (`.*.*.*`) to the time budget.
+ */
+function isRisky(pattern: string): boolean {
+  const stack: { loose: boolean }[] = [{ loose: false }]
+  const unbounded = (i: number): boolean => pattern[i] === '*' || pattern[i] === '+' || /^\{\d+,\}/.test(pattern.slice(i))
+  let inClass = false
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i]!
+    if (c === '\\') i++
+    else if (inClass) inClass = c !== ']'
+    else if (c === '[') inClass = true
+    else if (c === '(') stack.push({ loose: false })
+    else if (c === '|') stack.at(-1)!.loose = true
+    else if (c === ')' && stack.length > 1) {
+      const group = stack.pop()!
+      const repeated = unbounded(i + 1)
+      if (repeated && group.loose) return true
+      stack.at(-1)!.loose ||= group.loose && repeated
+    } else if (unbounded(i)) stack.at(-1)!.loose = true
+  }
+  return false
+}
+
+/** The entries that can't be used (they're ignored by `wordFilter`), by why. */
+export const entryProblems = (words: string[]): Record<string, EntryProblem> =>
+  Object.fromEntries(words.flatMap((w) => { const p = entryProblem(w); return p ? [[w, p]] : [] }))
+
+/** A message is matched on at most this many characters, which bounds what a slow pattern can cost. */
+export const MATCH_CHARS = 500
+/** A pattern that takes longer than this on one message (ms) is switched off, and reported. */
+export const REGEX_BUDGET_MS = 20
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -48,17 +93,33 @@ export function lineText(line: ChatLine): string {
 /**
  * A test for lines to hide, built once from the entries: true when a plain word appears in the message as a whole
  * word (case-insensitive, so "ass" doesn't hide "class") or a `/regex/` entry matches. A regex that doesn't compile
- * is ignored. Null when nothing is left to match.
+ * or is risky (see `entryProblem`) is ignored. Each regex sees at most MATCH_CHARS of the message, and one that takes
+ * more than `budgetMs` on a message is switched off and passed to `onSlow`. Null when nothing is left to match.
  */
-export function wordFilter(words: string[]): ((line: ChatLine) => boolean) | null {
+export function wordFilter(
+  words: string[],
+  onSlow?: (entry: string) => void,
+  budgetMs = REGEX_BUDGET_MS,
+): ((line: ChatLine) => boolean) | null {
   const clean = cleanWords(words)
   const plain = clean.filter((w) => !isRegexEntry(w))
-  const tests: RegExp[] = clean.filter(isRegexEntry).map(compileRegex).filter((r): r is RegExp => !!r)
-  if (plain.length) tests.push(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${plain.map(escape).join('|')})(?![\\p{L}\\p{N}_])`, 'iu'))
-  if (!tests.length) return null
+  const regexes = clean.filter((w) => isRegexEntry(w) && !entryProblem(w)).map((entry) => ({ entry, re: compileRegex(entry)!, off: false }))
+  const word = plain.length ? new RegExp(`(?<![\\p{L}\\p{N}_])(?:${plain.map(escape).join('|')})(?![\\p{L}\\p{N}_])`, 'iu') : null
+  if (!regexes.length && !word) return null
   return (line) => {
-    const text = lineText(line)
-    return tests.some((re) => re.test(text))
+    const text = lineText(line).slice(0, MATCH_CHARS)
+    if (word?.test(text)) return true
+    for (const r of regexes) {
+      if (r.off) continue
+      const t0 = performance.now()
+      const hit = r.re.test(text)
+      if (performance.now() - t0 > budgetMs) {
+        r.off = true
+        onSlow?.(r.entry)
+      }
+      if (hit) return true
+    }
+    return false
   }
 }
 

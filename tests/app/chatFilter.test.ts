@@ -9,7 +9,9 @@ import {
   chunkBlocked,
   cleanBlocked,
   cleanWords,
-  invalidWords,
+  entryProblem,
+  entryProblems,
+  MATCH_CHARS,
   isBlocked,
   mergeBlocked,
   wordFilter,
@@ -47,11 +49,42 @@ describe('regex entries', () => {
   })
   it('ignores a regex that does not compile, without throwing, and reports it', () => {
     expect(wordFilter(['/(/'])).toBeNull()
+    expect(entryProblem('/(/')).toBe('invalid')
     expect(wordFilter(['/(/', 'ok'])!(line('ok'))).toBe(true)
-    expect(invalidWords(['/(/', '/ok/', 'word'])).toEqual(['/(/'])
+    expect(entryProblems(['/(/', '/ok/', 'word'])).toEqual({ '/(/': 'invalid' })
   })
   it('keeps a regex as typed and lower-cases plain words', () => {
     expect(cleanWords(['/\\S+/', 'ABC'])).toEqual(['/\\S+/', 'abc'])
+  })
+})
+
+describe('slow regex guard', () => {
+  it('refuses a repeat inside a repeat, and a repeated group with alternatives', () => {
+    for (const bad of ['/(a+)+$/', '/(a*)*b/', '/(a|aa)+c/', '/(.*a){3,}/', '/(x+x+)+y/']) expect(entryProblem(bad), bad).toBe('risky')
+  })
+  it('allows ordinary patterns, including a comma in a repeat', () => {
+    for (const ok of ['/^fi{3,}sh$/', String.raw`/^!\w+/`, '/(ab)+/', '/a+b+/', '/[a+]+/', '/(foo|bar)/', String.raw`/\(a+\)+/`, '/f[ou]{2,5}ck/']) expect(entryProblem(ok), ok).toBeNull()
+  })
+  it('ignores a risky entry, so a pathological pattern costs nothing', () => {
+    const hide = wordFilter(['/(a+)+$/'])
+    expect(hide).toBeNull()
+    const evil = line(`${'a'.repeat(40)}!`)
+    const t0 = performance.now()
+    expect(wordFilter(['/(a+)+$/', 'zzz'])!(evil)).toBe(false)
+    expect(performance.now() - t0).toBeLessThan(200)
+  })
+  it('only reads the first characters of a message', () => {
+    const hide = wordFilter(['/needle/'])!
+    expect(hide(line(`${'x'.repeat(MATCH_CHARS)} needle`))).toBe(false)
+    expect(hide(line('needle'))).toBe(true)
+  })
+  it('switches off a pattern that goes over its time budget and says which', () => {
+    const slow: string[] = []
+    const hide = wordFilter(['/(x.*){6}y/', 'word'], (e) => slow.push(e), 0)! // a budget of 0 ms: any run is "slow"
+    expect(hide(line('xxxxxxxxxx'))).toBe(false)
+    expect(hide(line('xxxxxxxxxx'))).toBe(false)
+    expect(slow).toEqual(['/(x.*){6}y/']) // reported once, then not run again
+    expect(hide(line('a word here'))).toBe(true) // plain words keep working
   })
 })
 
