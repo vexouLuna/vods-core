@@ -9,7 +9,6 @@ import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import EmoteMenu from './EmoteMenu.vue'
 import { useBlocked } from '../composables/useBlocked'
 import { blockKey, blockedFrom, entryProblem, entryProblems, isBlocked, wordFilter, FILTER_WORDS_MAX, FILTER_WORD_MAX } from '../lib/chatFilter'
-import WordListInput from './WordListInput.vue'
 import { DELAY_LIMIT, WIDTH_DEFAULT, WIDTH_MAX, WIDTH_MIN, type ChatSettings } from '../composables/useChatSettings'
 
 const props = defineProps<{
@@ -207,8 +206,8 @@ const sizeOpts = [
           </div>
           <div class="set col">
             <label for="chat-filter">Filter words <span class="vods-muted small">hides messages with them</span></label>
-            <WordListInput id="chat-filter" v-model="settings.filterWords" :max="FILTER_WORDS_MAX" :validate="checkWord" :problems="wordProblems" placeholder="add a word or /regex/, then Enter" />
-            <span class="vods-muted small">Whole words, any case. Between slashes it's a regular expression: /pattern/. Click an entry to remove it.</span>
+            <UiTagInput id="chat-filter" v-model="settings.filterWords" allow-new :comma-splits="false" :max="FILTER_WORDS_MAX" :validate="checkWord" :problems="wordProblems" placeholder="add a word or /regex/, then Enter" />
+            <span class="vods-muted small">Whole words, any case. Between slashes it's a regular expression: /pattern/. Enter adds one.</span>
           </div>
           <div class="set col">
             <label for="chat-blocked">Blocked users <span class="vods-muted small">remove one to unblock</span></label>
