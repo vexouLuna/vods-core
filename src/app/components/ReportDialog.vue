@@ -86,7 +86,7 @@ async function send() {
         </UiField>
         <p class="vods-muted small count" :class="{ over: left < 0 }">{{ left }} characters left</p>
         <UiCallout v-if="error" tone="error" title="Not sent">{{ error }}</UiCallout>
-        <p class="vods-muted small">No account needed. The archive keeps the message, where in the VOD it was, and your address for 90 days.</p>
+        <p class="vods-muted small">Your IP address is stored for 90 days to stop spam.</p>
       </template>
     </template>
     <template #actions="{ close }">
