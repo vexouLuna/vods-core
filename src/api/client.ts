@@ -1,4 +1,5 @@
 import { ProblemError } from '@vex/platform-web'
+import type { ChatReportBody } from '../chat/report'
 import type { GamePlayed, LiveStatus, Vod, VodPage } from '../types'
 import { normalizeGamePlayed, normalizeVod } from './normalize'
 import { toQueryString, vodListQuery, type QueryObject, type VodListOptions } from './query'
@@ -29,6 +30,17 @@ export class ArchiveClient {
     // Feathers errors carry `message`, the legacy routes send `{error: true, msg}`; ProblemError reads both.
     if (!res.ok) throw await ProblemError.from(res)
     return (await res.json()) as T
+  }
+
+  /** Reports a chat message (no account). Resolves on the bare 204; a refusal throws ProblemError (404 `message_not_found`, 429 `rate_limited` with `retryAfter`…). */
+  async reportChat(body: ChatReportBody, signal?: AbortSignal): Promise<void> {
+    const res = await this.fetcher(`${this.apiBase}/api/v2/chat-reports`, {
+      method: 'POST',
+      signal,
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) throw await ProblemError.from(res)
   }
 
   find<T>(service: string, query: QueryObject, signal?: AbortSignal): Promise<Page<T>> {

@@ -34,6 +34,8 @@ export interface VodsPages {
     upload?: VodsPage
     /** The YouTube thumbnail template (a worker with /api/v2/thumbnail). */
     thumbnails?: VodsPage
+    /** Chat messages viewers reported (a worker with /api/v2/chat-reports). */
+    reports?: VodsPage
   }
 }
 
@@ -78,6 +80,7 @@ export function vodsRoutes(pages: VodsPages): RouteRecordRaw[] {
     { path: '/manage/storage', component: m.storage },
     ...(m.upload ? [{ path: '/manage/upload', component: m.upload }] : []),
     ...(m.thumbnails ? [{ path: '/manage/thumbnails', component: m.thumbnails }] : []),
+    ...(m.reports ? [{ path: '/manage/reports', component: m.reports }] : []),
     { path: '/manage/youtube', component: m.youtube },
     { path: '/manage/settings', component: m.settings },
     { path: '/manage/tags', component: m.tags },

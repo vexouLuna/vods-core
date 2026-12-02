@@ -14,6 +14,7 @@ const LINKS = [
   { label: 'VODs', to: '/manage/vods' },
   { label: 'Upload', to: '/manage/upload' },
   { label: 'Storage', to: '/manage/storage' },
+  { label: 'Reports', to: '/manage/reports' },
   { label: 'YouTube', to: '/manage/youtube' },
   { label: 'Thumbnails', to: '/manage/thumbnails' },
   { label: 'Settings', to: '/manage/settings' },

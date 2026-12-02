@@ -1,5 +1,5 @@
 import { ProblemError, parseRetryAfter } from '@vex/platform-web'
-import type { RawDrive, RawEmoteSets, RawUpload, RawVod } from '../../index'
+import type { ChatReportReason, RawDrive, RawEmoteSets, RawUpload, RawVod } from '../../index'
 import type { RawTag } from '../lib/vodTags'
 import type { HomeCard, LegacyHomeCard, PlayDefault, SiteOptionsView } from '../lib/siteOptions'
 
@@ -688,6 +688,41 @@ export interface AdminEmotes extends RawEmoteSets {
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 
+/** A user viewers reported (GET /api/v2/chat-reports/users), most recently reported first. */
+export interface ChatReportedUser {
+  /** What their reports are grouped by: `login:<login>`, else `id:<twitch id>`, else `name:<display name>`. */
+  user_key: string
+  user_id: string | null
+  user_login: string | null
+  display_name: string | null
+  report_count: number
+  /** Distinct addresses still kept: a report whose address was purged counts in `report_count` only. */
+  reporter_count: number
+  latest_report_id: number
+  latest_report_at: string
+}
+
+/** One report of a chat message (GET /api/v2/chat-reports). */
+export interface ChatReport {
+  id: number
+  vod_id: string
+  /** Seconds into the VOD where the message was. */
+  offset_seconds: number
+  source: 'replay' | 'bot'
+  message_id: string
+  user_key: string
+  user_id: string | null
+  user_login: string | null
+  display_name: string | null
+  message_text: string | null
+  reason: ChatReportReason
+  note: string | null
+  /** Null once purged (90 days). */
+  reporter_ip: string | null
+  ip_purged: boolean
+  created_at: string
+}
+
 export class AdminClient {
   /** The admin API's URL, without a trailing slash. The app sets it once, before the first request (configureAdmin). */
   base: string
@@ -1109,6 +1144,14 @@ export class AdminClient {
   /** Back to the placeholder. */
   deleteTagShape(name: string): Promise<SiteTags> {
     return this.request('DELETE', `/admin/site/tags/${enc(name)}/shape`)
+  }
+  // ---- chat reports (viewers' reports of chat messages; read-only for now) ----
+  chatReportUsers(cursor?: string | null, signal?: AbortSignal): Promise<{ items: ChatReportedUser[]; next_cursor: string | null }> {
+    return this.request('GET', `/api/v2/chat-reports/users${query({ limit: 50, cursor: cursor ?? undefined })}`, undefined, signal)
+  }
+  /** One user's reports (`userKey`), newest first; all of them without one. */
+  chatReports(userKey?: string, cursor?: string | null, signal?: AbortSignal): Promise<{ items: ChatReport[]; next_cursor: string | null }> {
+    return this.request('GET', `/api/v2/chat-reports${query({ user_key: userKey, limit: 50, cursor: cursor ?? undefined })}`, undefined, signal)
   }
   storage(refresh = false, signal?: AbortSignal): Promise<StorageView> {
     return this.request('GET', `/api/v2/storage${refresh ? '?refresh=true' : ''}`, undefined, signal)

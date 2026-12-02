@@ -89,6 +89,7 @@ export function createVodsApp(options: VodsAppOptions): VodsApp {
         storage: () => import('./pages/admin/AdminStoragePage.vue'),
         upload: () => import('./pages/admin/AdminUploadPage.vue'),
         thumbnails: () => import('./pages/admin/AdminThumbnailPage.vue'),
+        reports: () => import('./pages/admin/AdminReportsPage.vue'),
         youtube: () => import('./pages/admin/AdminYoutubePage.vue'),
         settings: () => import('./pages/admin/AdminSettingsPage.vue'),
         tags: () => import('./pages/admin/AdminTagsPage.vue'),

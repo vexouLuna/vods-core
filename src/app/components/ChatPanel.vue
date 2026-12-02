@@ -7,6 +7,7 @@ import { toClock, type ChatLine as Line, type ChatMessage, type ChatSource, type
 import { ChatLine, UserCard } from '@vex/platform-web/vue'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import EmoteMenu from './EmoteMenu.vue'
+import ReportDialog from './ReportDialog.vue'
 import { useBlocked } from '../composables/useBlocked'
 import { blockKey, blockedFrom, entryProblem, entryProblems, isBlocked, wordFilter, FILTER_WORDS_MAX, FILTER_WORD_MAX } from '../lib/chatFilter'
 import { DELAY_LIMIT, WIDTH_DEFAULT, WIDTH_MAX, WIDTH_MIN, type ChatSettings } from '../composables/useChatSettings'
@@ -24,6 +25,8 @@ const props = defineProps<{
   sources?: ChatSources | null
   /** The recording being shown. */
   served?: ChatSource | null
+  /** The VOD being watched, which a report names; without it the Report button is hidden. */
+  vodId?: string
 }>()
 const emit = defineEmits<{ hide: [] }>()
 
@@ -58,6 +61,13 @@ const shown = computed(() => {
   if (!hide && !users.length) return props.messages
   return props.messages.filter((m) => !(hide?.(m) ?? false) && !isBlocked(users, m))
 })
+/** The message a Report from this card is about: the archive finds it by its source and id, so a line without those can't be reported. */
+function reportable(line: Line): ChatMessage | null {
+  const m = line as ChatMessage
+  if (!props.vodId || !m.id || !m.source || typeof m.at !== 'number') return null
+  return m.kind === 'message' || m.system ? m : null // a notice with no message of its own has no text to report
+}
+const reporting = shallowRef<ChatMessage | null>(null)
 const blockedOpts = computed(() => blocked.users.map((b) => ({ value: blockKey(b), label: b.name })))
 const unblockAll = (keys: string[]) => {
   for (const b of [...blocked.users]) if (!keys.includes(blockKey(b))) blocked.unblock(b)
@@ -255,8 +265,10 @@ const sizeOpts = [
     <UserCard v-if="card" :line="card.line" :anchor="card.anchor" :colors="settings.colors" @close="card = null">
       <template #actions="{ line, close }">
         <UiButton v-if="blockedFrom(line)" size="sm" variant="ghost" :disabled="blocked.full" :title="blocked.full ? 'The block list is full' : undefined" @click="blocked.block(line); close()">Block</UiButton>
+        <UiButton v-if="reportable(line)" size="sm" variant="ghost" @click="reporting = reportable(line); close()">Report</UiButton>
       </template>
     </UserCard>
+    <ReportDialog :line="reporting" :vod-id="vodId ?? ''" @close="reporting = null" />
     <UiButton v-if="!following" class="jump" size="sm" variant="primary" @click="toBottom">↓ Latest messages</UiButton>
   </aside>
 </template>
