@@ -6,6 +6,7 @@ import { watch, type Ref } from 'vue'
 import type { Router, RouteRecordRaw, RouteRecordSingleView } from 'vue-router'
 
 import { AccountProgressStore } from '../index'
+import { linkBlocked, useBlocked } from './composables/useBlocked'
 import { ADMIN_CLIENT_ID, quietAdminCheck, type AdminCheck } from './admin/quiet'
 import { ensure, session, setExpiredHandler, twitchLoginUrl } from './admin/session'
 import { tabs } from './lib/listQuery'
@@ -219,8 +220,13 @@ export function installVodsSession(router: Router, account: VodsAccount, options
   // Watch progress follows the signed-in account (vex-auth); signed out it stays in this browser, and signing in
   // moves what this browser has into the account.
   const progress = new AccountProgressStore({ signedIn: () => !!account.user.value, request: (p, i) => account.request(p, i) })
+  // The viewer's blocked chatters (chat) follow the account the same way: union on sign-in.
+  linkBlocked({ signedIn: () => !!account.user.value, request: (p, i) => account.request(p, i) })
   watch(account.user, (user, before) => {
-    if (user && !before) void progress.merge()
+    if (user && !before) {
+      void progress.merge()
+      void useBlocked().sync()
+    }
   })
 
   return { progress }

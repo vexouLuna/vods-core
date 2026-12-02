@@ -218,7 +218,7 @@ const marks = computed<TimelineMark[]>(() =>
 
 <template>
   <VodsShell fill :header="false" sky="dim">
-    <div ref="watchEl" class="watch" :class="{ nochat: !chat.open }" :style="{ '--chat-w': `${chatWidth}px` }">
+    <div ref="watchEl" class="watch" :class="{ nochat: !chat.open, flip: chat.flip }" :style="{ '--chat-w': `${chatWidth}px` }">
       <section class="stage">
         <div ref="videoEl" class="video" :class="{ idle }" @pointermove="wake" @pointerdown="wake">
           <div class="video-box">
@@ -475,6 +475,9 @@ const marks = computed<TimelineMark[]>(() =>
    240px or so wide the video gets narrower than 320px. */
 .watch { display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, var(--chat-w, 340px), max(240px, calc(100% - 320px))); flex: 1; min-height: 0; }
 .watch.nochat { grid-template-columns: minmax(0, 1fr); }
+/* Flipped: chat is the first column, the stage takes the second. */
+.watch.flip:not(.nochat) { grid-template-columns: clamp(240px, var(--chat-w, 340px), max(240px, calc(100% - 320px))) minmax(0, 1fr); }
+.watch.flip > :deep(.chat) { grid-column: 1; grid-row: 1; }
 
 .stage { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .video { position: relative; flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; background: #000; }
@@ -489,6 +492,9 @@ const marks = computed<TimelineMark[]>(() =>
 .over { transition: opacity 0.3s; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.9)); }
 .video.idle .over:not(:hover, :focus-visible) { opacity: 0.3; }
 .manage.by-reopen { right: 48px; }
+/* Flipped: "show chat" sits on the left, beside the back button. */
+.watch.flip .chat-reopen { right: auto; left: 48px; }
+.watch.flip .manage.by-reopen { right: 8px; }
 
 .unavail { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; background: rgb(0 0 0 / 0.75); }
 /* The player's own cards (next stream, end of the VOD) sit straight on the black where the video was, no panel. */
@@ -555,6 +561,7 @@ const marks = computed<TimelineMark[]>(() =>
 .kv { display: flex; justify-content: space-between; gap: 10px; padding: 4px 8px; font-size: 12px; }
 
 .watch > :deep(.chat) { border-left: 1px solid var(--vods-line); }
+.watch.flip > :deep(.chat) { border-left: none; border-right: 1px solid var(--vods-line); }
 
 @container vods (max-width: 700px) {
   .watch, .watch.nochat { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content max-content minmax(320px, 1fr); overflow-y: auto; overflow-x: hidden; }
@@ -573,5 +580,10 @@ const marks = computed<TimelineMark[]>(() =>
   .partbtn { min-width: 0; }
   .hide-sm { display: none; }
   .watch > :deep(.chat) { grid-row: 3; border-left: none; border-top: 1px solid var(--vods-line); }
+  /* Flipped: chat above the video, on its own row first. */
+  .watch.flip:not(.nochat) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(320px, 40vh) max-content max-content; }
+  .watch.flip > :deep(.chat) { grid-column: 1; grid-row: 1; border-right: none; border-top: none; border-bottom: 1px solid var(--vods-line); }
+  .watch.flip .chat-reopen { left: auto; right: 8px; }
+  .watch.flip .manage.by-reopen { right: 48px; }
 }
 </style>

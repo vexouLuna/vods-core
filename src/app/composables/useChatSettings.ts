@@ -2,6 +2,7 @@
 // site data); the page then just starts from the defaults.
 import { reactive, watch } from 'vue'
 import type { ChatSource } from '../../index'
+import { cleanWords } from '../lib/chatFilter'
 
 export { chatSourceFor } from '../../vue/index'
 
@@ -23,6 +24,10 @@ export interface ChatSettings {
   source: ChatSource
   /** How chatters are named: display name, username, or both (`Name (username)`). */
   names: 'display' | 'login' | 'both'
+  /** Chat on the left of the video (above it on narrow screens) instead of the right (below). */
+  flip: boolean
+  /** Messages with one of these words are hidden (whole words, any case). */
+  filterWords: string[]
 }
 
 const KEY = 'vods.chat.v3'
@@ -50,6 +55,8 @@ export const defaultChatSettings = (): ChatSettings => ({
   open: true,
   source: 'bot',
   names: 'display',
+  flip: false,
+  filterWords: [],
 })
 
 /** The saved settings (from `get`, e.g. localStorage's), with anything missing or odd set to the default. */
@@ -82,6 +89,8 @@ export function readSaved(get: (key: string) => string | null): ChatSettings {
       open: typeof saved.open === 'boolean' ? saved.open : base.open,
       source: saved.source === 'replay' || saved.source === 'bot' ? saved.source : base.source,
       names: saved.names === 'login' || saved.names === 'both' ? saved.names : base.names,
+      flip: typeof saved.flip === 'boolean' ? saved.flip : base.flip,
+      filterWords: cleanWords(saved.filterWords),
     }
   } catch {
     return base
