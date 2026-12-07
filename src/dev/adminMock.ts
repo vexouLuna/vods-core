@@ -17,6 +17,7 @@ const KINDS: Record<string, { steps: string[]; manualSteps: string[]; descriptio
   download: { steps: ['ensure_source', 'chapters', 'censor_check', 'censor', 'split', 'upload', 'describe', 'cleanup'], manualSteps: [], description: 'Download a Twitch VOD and upload it to YouTube' },
   reupload: { steps: ['ensure_source', 'censor_check', 'censor', 'split', 'upload', 'describe', 'cleanup'], manualSteps: ['upload'] },
   dmca: { steps: ['ensure_source', 'dmca_edit', 'censor_check', 'censor', 'split', 'upload', 'describe', 'cleanup'], manualSteps: ['upload'] },
+  live: { steps: ['live_record', 'resolve_vod', 'finalize', 'chapters', 'chat', 'emotes', 'gap_review', 'gap_fill', 'censor_check', 'censor', 'split', 'upload', 'describe', 'cleanup'], manualSteps: ['upload'], description: 'Record the live stream itself' },
   chat: { steps: ['chat'], manualSteps: [] },
   chapters: { steps: ['chapters'], manualSteps: [] },
   emotes: { steps: ['emotes'], manualSteps: [] },
@@ -97,6 +98,14 @@ add('download', '2309876543', 'paused', 3, 70, {
   payload: { censor_review: { games: [{ gameId: '1469308723', name: "Baldur's Gate 3", igdbId: 119171, matched: ['Partial Nudity', 'Sexual Content'] }] } },
 })
 add('archive', '2312345678', 'running', 6, 40)
+// Paused by the gap review: a 27-minute worker outage in the recording, then ad breaks (POST /api/v2/jobs/{id}/gap-review).
+add('live', '2312345678', 'paused', 7, 50, {
+  payload: {
+    type: 'live',
+    timeline: [[0, 1796522402.771, 46567.483], [46567.483, 1796570598.254, 48823.917], [95391.4, 1796619424.17, 13.133], [95404.533, 1796619438.319, 5000]],
+    gap_review: { holes: [{ at: 46567.483, wall: 1796568970.254, vod_at: 46564.254, seconds: 1628, decision: null }] },
+  },
+})
 add('emotes', '2312345678', 'queued', 0, 1)
 // A backfill and the bot_chat runs it queued (GET /api/v2/jobs/{id}/related shows them as a tree).
 const backfillJob = add('bot_chat_backfill', null, 'done', 99, 25)
@@ -1600,6 +1609,21 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
           job.state = 'queued'
           log(job, `Censor review: ${b.decision}; resumed`)
           return send(res, 200, { message: `Job ${job.id} resumed at step ${job.step} (${b.decision})` })
+        }
+
+        // ---- gap review (a live job paused for a long hole in its recording) ----
+        const grm = /^\/api\/v2\/jobs\/(\d+)\/gap-review$/.exec(path)
+        if (grm && method === 'POST') {
+          const job = jobs.find((j) => j.id === Number(grm[1]))
+          if (!job) return fail(res, 404, 'No such job')
+          const holes = ((job.payload.gap_review as Json | undefined)?.holes ?? []) as Json[]
+          if (!['paused', 'failed'].includes(job.state) || job.step !== 'gap_fill' || !holes.length) return problem(res, 409, 'not_in_review', `Job ${job.id} is not paused for a gap review`)
+          const d = (b.decisions ?? []) as string[]
+          if (d.length !== holes.length) return problem(res, 422, 'wrong_count', `Job ${job.id} has ${holes.length} gap(s) to answer, not ${d.length}`)
+          holes.forEach((h, i) => (h.decision = d[i] === 'keep' ? null : d[i]))
+          job.state = 'queued'
+          log(job, `Gap review: ${d.join(', ')}; resumed`)
+          return send(res, 200, { message: `Job ${job.id} resumed at step ${job.step} (gaps: ${d.join(', ')})` })
         }
 
         // ---- chat reports (GET /api/v2/chat-reports[/users]; the cursor is the last id or index served) ----

@@ -7,6 +7,9 @@ import type { HomeCard, LegacyHomeCard, PlayDefault, SiteOptionsView } from '../
 // password login gives it an HttpOnly session cookie, and every change carries the session's CSRF token.
 
 /** A v1 job state, as /admin/health counts and /admin/storage folders report them (`done` is v2's `succeeded`). */
+/** A live job's gap review answer for one long hole (twitch-archive steps/gaps.py). */
+export type GapDecision = 'fill' | 'skip' | 'keep'
+
 export type JobState = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'
 
 export interface Session {
@@ -962,6 +965,12 @@ export class AdminClient {
    * leaves the flagged games' chapters out of the uploads (marks them restricted, locks the chapters). */
   censorReview(jobId: number, decision: 'upload' | 'cut'): Promise<{ message: string }> {
     return this.request('POST', `/api/v2/jobs/${jobId}/censor-review`, { decision })
+  }
+  /** Answers a live job its gap review paused, or `gap_fill` failed (one decision per hole of `payload.gap_review`, in
+   * order), and resumes or retries it:
+   * "fill" puts the VOD copy into the hole, "skip" leaves out the part that holds it, "keep" uploads it as a gap. */
+  gapReview(jobId: number, decisions: GapDecision[]): Promise<{ message: string }> {
+    return this.request('POST', `/api/v2/jobs/${jobId}/gap-review`, { decisions })
   }
   /** Deletes uploads (ids from the VOD's list) from YouTube, 50 quota units each, and takes them off the VOD. */
   async deleteUploads(id: string, videos: string[]): Promise<DeleteUploadsResult> {
