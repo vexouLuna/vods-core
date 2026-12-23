@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AccountProgressStore, MERGE_BATCH, type AccountLink } from '../src/accountProgress'
-import { LocalProgressStore, type KeyValueStorage, type Progress } from '../src/progress'
-
-function memoryStorage(): KeyValueStorage {
-  const m = new Map<string, string>()
-  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) }
-}
+import { LocalProgressStore, type Progress } from '../src/progress'
+import { memoryStorage } from './helpers'
 
 /** vex-auth's /v2/progress, in memory: snake_case, ISO timestamps, paged newest first, newest winning per VOD. */
 class FakeService implements AccountLink {
