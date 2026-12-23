@@ -4,15 +4,15 @@
 // stopped, if you did. "See all VODs" goes to the VODs page. Under three chapters or fewer, the few VODs before it
 // (`earlier`), so a short chapter list doesn't leave the side column empty; a longer one keeps the room.
 import { gamePalette, learnGameColors } from '@vex/ui/utils'
-import { boxArt, isFinished, toClock, watchPath, type Progress, type Vod } from '../../index'
+import { isFinished, toClock, watchPath, type Progress, type Vod } from '../../index'
 import { computed, watchEffect } from 'vue'
 import SeeAllButton from './SeeAllButton.vue'
 import ThumbTags from './ThumbTags.vue'
 import ManageVodButton from './ManageVodButton.vue'
 import { useThumbnail } from '../composables/useThumbnail'
 import NoThumbnail from './NoThumbnail.vue'
-import { gamesWithArt } from '../lib/art'
-import { relativeDay } from '../lib/dates'
+import { gamesWithArt, poster } from '../lib/art'
+import { dayMonth, relativeDay } from '../lib/dates'
 import { cutInFull } from '../lib/cuts'
 import { titleIsGenerated, vodGames, vodTitle } from '../lib/vodTitle'
 
@@ -24,7 +24,6 @@ const games = computed(() => gamesWithArt(props.vod.chapters).map((g) => ({ ...g
 watchEffect(() => learnGameColors(games.value))
 
 const title = computed(() => vodTitle(props.vod))
-const day = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 const before = computed(() =>
   (props.vod.chapters.length > 3 ? [] : (props.earlier ?? [])).slice(0, 3).map((v) => ({ vod: v, title: vodTitle(v), made: titleIsGenerated(v), games: vodGames(v), cut: cutInFull(v), to: watchPath(v) })),
 )
@@ -67,13 +66,13 @@ const { src: thumb, srcset: thumbSet, onLoad: thumbLoaded, onError: thumbFailed 
       <ol v-if="vod.chapters.length" class="chapters">
         <li v-for="(c, i) in vod.chapters" :key="i">
           <UiLink v-if="!c.restricted" :to="watchPath(vod, c.start)" class="chapter">
-            <UiPosters :games="[{ name: c.name, image: boxArt(c.image) ?? undefined, color: palette.get(c.name) }]" mode="row" :size="22" />
+            <UiPosters :games="[poster(c, palette)]" mode="row" :size="22" />
             <span class="name">{{ c.name }}</span>
             <span class="vods-mono vods-muted at">{{ toClock(c.start) }}</span>
             <span class="vods-mono vods-muted len">{{ toClock(c.end - c.start) }}</span>
           </UiLink>
           <span v-else class="chapter is-cut" title="Cut from the YouTube uploads">
-            <UiPosters :games="[{ name: c.name, image: boxArt(c.image) ?? undefined, color: palette.get(c.name) }]" mode="row" :size="22" />
+            <UiPosters :games="[poster(c, palette)]" mode="row" :size="22" />
             <span class="name">{{ c.name }}</span>
             <span class="vods-mono vods-muted at">{{ toClock(c.start) }}</span>
             <UiChip>cut</UiChip>
@@ -87,7 +86,7 @@ const { src: thumb, srcset: thumbSet, onLoad: thumbLoaded, onError: thumbFailed 
             <UiLink :to="e.to" class="prev" :class="{ 'is-cut': e.cut }">
               <span class="prev-title">{{ e.title }}</span>
               <span class="vods-mono vods-muted prev-meta">
-                <template v-if="!e.made">{{ day(e.vod.createdAt) }} · </template>{{ e.cut ? 'cut' : toClock(e.vod.duration) }}<template v-if="!e.made && e.games.length"> · {{ e.games.join(', ') }}</template>
+                <template v-if="!e.made">{{ dayMonth(e.vod.createdAt) }} · </template>{{ e.cut ? 'cut' : toClock(e.vod.duration) }}<template v-if="!e.made && e.games.length"> · {{ e.games.join(', ') }}</template>
               </span>
             </UiLink>
           </li>

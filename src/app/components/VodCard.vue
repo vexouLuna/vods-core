@@ -6,13 +6,14 @@
 // the stream's title or one made from its date and games (lib/vodTitle); with the latter, the stream's title moves to the
 // small line. A VOD cut in full is dimmed, says so where the picture would be, and has no length or NEW stamp.
 import { gamePalette, learnGameColors } from '@vex/ui/utils'
-import { boxArt, isFinished, toClock, watchPath, type Progress, type Vod } from '../../index'
+import { isFinished, toClock, watchPath, type Progress, type Vod } from '../../index'
 import { computed, ref, watchEffect } from 'vue'
 import { useThumbnail } from '../composables/useThumbnail'
 import NoThumbnail from './NoThumbnail.vue'
 import { cutInFull, cutNote } from '../lib/cuts'
+import { fullDate } from '../lib/dates'
 import { titleIsGenerated, vodTitle } from '../lib/vodTitle'
-import { gamesWithArt } from '../lib/art'
+import { gamesWithArt, poster } from '../lib/art'
 import { DATE_TAGS, splitTags, tagStyle } from '../lib/vodTags'
 import ThumbTags from './ThumbTags.vue'
 import ManageVodButton from './ManageVodButton.vue'
@@ -24,9 +25,7 @@ const props = defineProps<{ vod: Vod; progress?: Progress | null; compact?: bool
 const palette = computed(() => gamePalette(props.vod.chapters.map((c) => c.name)))
 const games = computed(() => gamesWithArt(props.vod.chapters).map((g) => ({ ...g, color: palette.value.get(g.name) })))
 watchEffect(() => learnGameColors(games.value))
-const date = computed(() =>
-  props.vod.createdAt.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }),
-)
+const date = computed(() => fullDate(props.vod.createdAt))
 const to = computed(() => watchPath(props.vod, props.progress?.t))
 // Finished before the VOD grew (a playthrough's new stream): `t` is where the new part starts.
 const grown = computed(() => !!props.progress && isFinished(props.progress))
@@ -90,7 +89,7 @@ const { src: thumb, srcset: thumbSet, onLoad: thumbLoaded, onError: thumbFailed 
             @click="close()"
           >
             <template #lead>
-              <UiPosters :games="[{ name: c.name, image: boxArt(c.image) ?? undefined, color: palette.get(c.name) }]" mode="row" :size="24" />
+              <UiPosters :games="[poster(c, palette)]" mode="row" :size="24" />
             </template>
             {{ c.name }}
             <template v-if="cutNote(c)" #trail><UiChip :title="cutNote(c)!.title">{{ cutNote(c)!.label }}</UiChip></template>

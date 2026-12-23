@@ -4,13 +4,14 @@
 import { toClock, watchPath, type Vod } from '../../index'
 import { computed } from 'vue'
 import { useThumbnail } from '../composables/useThumbnail'
+import { fullDate } from '../lib/dates'
 import NoThumbnail from './NoThumbnail.vue'
 
 const props = defineProps<{ vod: Vod; t: number | null }>()
 
 const to = computed(() => watchPath(props.vod, props.t ?? undefined))
 const title = computed(() => props.vod.title || 'Untitled stream')
-const date = computed(() => props.vod.createdAt.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }))
+const date = computed(() => fullDate(props.vod.createdAt))
 const watched = computed(() => (props.t && props.vod.duration ? Math.min(1, props.t / props.vod.duration) : 0))
 const { src, srcset, onLoad, onError } = useThumbnail(() => props.vod, 'hidpi')
 </script>
