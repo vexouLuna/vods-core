@@ -247,7 +247,9 @@ let mediaLease: { id: string; holder: Json; acquired: number; beat: number } | n
 const mediaFile = () => {
   const path = process.env.VODS_MOCK_MEDIA
   try {
-    return path ? { path, size: statSync(path).size, mtime: statSync(path).mtime.toISOString() } : null
+    if (!path) return null
+    const st = statSync(path)
+    return { path, size: st.size, mtime: st.mtime.toISOString() }
   } catch {
     return null
   }
@@ -270,6 +272,13 @@ const fail = (res: ServerResponse, status: number, msg: string) => send(res, sta
 /** vex-platform's errors: RFC 9457 problem details. */
 const problem = (res: ServerResponse, status: number, code: string, detail: string, errors?: Record<string, unknown>[], extra: Record<string, unknown> = {}) =>
   send(res, status, { type: 'about:blank', title: code, status, detail, code, ...(errors ? { errors } : {}), ...extra }, { 'content-type': 'application/problem+json' })
+/** `?limit=`, at most `max`. */
+const limitOf = (url: URL, def: number, max: number) => Math.min(Number(url.searchParams.get('limit')) || def, max)
+/** The first `limit` of `rows` as one page; the cursor is the last id served. */
+function sendPage<T extends { id?: unknown }>(res: ServerResponse, rows: T[], limit: number, map: (row: T) => unknown = (row) => row) {
+  const items = rows.slice(0, limit)
+  return send(res, 200, { items: items.map(map), next_cursor: rows.length > limit ? String(items.at(-1)!.id) : null })
+}
 const ok = (res: ServerResponse, msg: string, job?: Job) => send(res, 200, { error: false, msg, jobId: job?.id })
 
 // ---- the thumbnail template, in memory (the worker's default to start with) ----
@@ -347,7 +356,6 @@ function fakeBotChat(vodId: string): Json {
 const emoteRows = new Map<string, Json | null>()
 /** vods.hidden: the mock's public API answers 404 for these. */
 const hidden = new Set<string>()
-/** Games rows edited in the mock, by VOD id (the rest come from the public API). */
 const audit: Json[] = []
 // Fake viewer reports of chat messages, newest first (GET /api/v2/chat-reports).
 const chatReports = (() => {
@@ -622,7 +630,7 @@ const synthVod = (sv: Synth): Json => ({
   },
 })
 /** Checks a POST or PUT body the way the worker does, filling start/end/at from the sources. */
-async function buildSynthetic(api: string, id: string, b: Json, was: Synth | null): Promise<Synth | { status: number; code: string; error: string }> {
+async function buildSynthetic(api: string, id: string, b: Json, was: Synth | null): Promise<Synth | Problem> {
   const raw = Array.isArray(b.segments) ? (b.segments as Json[]) : []
   if (!raw.length) return { status: 422, code: 'invalid_synthetic', error: 'It needs at least one segment.' }
   const segments: Json[] = []
@@ -729,6 +737,15 @@ function spliceJson(sp: SpliceRow) {
   const { before: _b, after: _a, ...rest } = sp
   return { ...rest, undoable: !sp.undoneAt && laterThan(sp).length === 0 }
 }
+/** Whether two VODs are named alike, case and spacing aside. */
+const sameTitle = (a: unknown, b: unknown) => {
+  const norm = (t: unknown) => String(t ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+  return norm(a) === norm(b)
+}
+const cleanTags = (tags: unknown[]) => [...new Set(tags.map((t) => String(t).trim()).filter(Boolean))]
+/** A merged or split VOD, which the worker won't re-fetch from Twitch. */
+const wasSpliced = (id: string, vod?: Json) => !!vod?.merged_into || splicesOf(id).some((sp) => !sp.undoneAt)
+const splicedMsg = (id: string) => `vod ${id} was merged or split; it no longer matches Twitch's VOD of that id`
 const splicesOf = (id: string) => splices.filter((sp) => sp.vodId === id || sp.otherId === id).map(spliceJson)
 const played = (v: Json) => (((v.youtube as Json[]) ?? []).some((u) => u.type === 'live') ? 'live' : 'vod')
 
@@ -1006,6 +1023,7 @@ const folders: Folder[] = [
 ].map((f) => ({ ...f, bytes: Math.round(f.bytes) }))
 /** Not finished yet: queued, running or paused. */
 const isActive = (j: { state: State }) => j.state === 'queued' || j.state === 'running' || j.state === 'paused'
+const activeArchive = (vodId: string) => jobs.find((j) => j.kind === 'archive' && j.vodId === vodId && isActive(j))
 const activeJobsFor = (name: string) => jobs.filter((j) => j.vodId === name && isActive(j))
 function storageJson() {
   const used = folders.reduce((t, f) => t + f.bytes, 0) + 120 * GB
@@ -1163,6 +1181,8 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
         if (!s) return fail(res, 403, 'Session expired; log in again')
         if (method !== 'GET' && req.headers['x-csrf-token'] !== s.csrf) return fail(res, 403, 'Missing or wrong X-CSRF-Token')
         const b: Json = method === 'GET' ? {} : await body(req)
+        /** Who a saved setting, option or tag says changed it. */
+        const by = s.user ? `twitch:${s.user.id}` : 'password'
         if (method !== 'GET') {
           res.on('finish', () => {
             if (res.statusCode >= 400) return
@@ -1330,7 +1350,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
           if ('tags' in b) {
             if (!Array.isArray(b.tags)) return problem(res, 422, 'invalid_vod', 'tags must be a list')
             // A synthetic VOD's row is its Synth (vodOf hands back a copy).
-            ;(synthetics.get(id) ?? vod).tags = [...new Set((b.tags as unknown[]).map((t) => String(t).trim()).filter(Boolean))]
+            ;(synthetics.get(id) ?? vod).tags = cleanTags(b.tags)
           }
           const tags = synthetics.get(id)?.tags ?? vod.tags ?? []
           return send(res, 200, { id, title: vod.title ?? null, hidden: hidden.has(id), tags })
@@ -1358,13 +1378,12 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
             const from = new Date(Date.parse(vod.createdAt) - (hours * 3600 + 86400) * 1000).toISOString()
             const to = new Date(ends(vod) + hours * 3600 * 1000).toISOString()
             const page = (await publicJson(publicApi, `/vods?createdAt[$gt]=${encodeURIComponent(from)}&createdAt[$lt]=${encodeURIComponent(to)}&$sort[createdAt]=1&$limit=50`)) as { data: Json[] }
-            const norm = (t: unknown) => String(t ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
             const items = page.data
               .filter((c) => String(c.id) !== String(vod.id) && !deleted.has(String(c.id)) && ends(c) > Date.parse(vod.createdAt) - hours * 3600 * 1000)
               .map((c) => {
                 const [first, then] = Date.parse(c.createdAt) >= Date.parse(vod.createdAt) ? [vod, c] : [c, vod]
                 const gap = Math.round((Date.parse(then.createdAt) - ends(first)) / 1000)
-                return { id: String(c.id), stream_id: c.stream_id ?? null, title: c.title, created_at: c.createdAt, duration: c.duration, gap, titles_match: norm(c.title) === norm(vod.title) }
+                return { id: String(c.id), stream_id: c.stream_id ?? null, title: c.title, created_at: c.createdAt, duration: c.duration, gap, titles_match: sameTitle(c.title, vod.title) }
               })
             return send(res, 200, { items })
           }
@@ -1457,7 +1476,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
             const problem = checkSetting(k, v)
             if (problem) return fail(res, 400, problem)
           }
-          for (const [k, v] of Object.entries(b)) overrides.set(k, { value: v, updatedAt: iso(), updatedBy: s.user ? `twitch:${s.user.id}` : 'password' })
+          for (const [k, v] of Object.entries(b)) overrides.set(k, { value: v, updatedAt: iso(), updatedBy: by })
           return send(res, 200, { items: settingsJson(), next_cursor: null })
         }
         const setm = /^\/api\/v2\/settings\/([\w-]+)$/.exec(path)
@@ -1477,13 +1496,12 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
           const next = Array.isArray(sent) ? ('cards' in b ? (sent as Json[]).map((c, i) => ({ ...c, id: c.id || `n${i}` })) : newCards(sent as Json[])) : cards
           cards = next
           if (b.playDefault === 'segments' || b.playDefault === 'compiled') playDefault = b.playDefault
-          optionsChanged = { updatedAt: iso(), updatedBy: s.user ? `twitch:${s.user.id}` : 'password' }
+          optionsChanged = { updatedAt: iso(), updatedBy: by }
           return send(res, 200, { ...optionsJson(cards), ...optionsChanged })
         }
 
         // ---- site tags ----
         if (path.startsWith('/admin/site/tags') && siteTagsOff()) return fail(res, 404, 'Not found')
-        const by = s.user ? `twitch:${s.user.id}` : 'password'
         if (path === '/admin/site/tags' && method === 'GET') return send(res, 200, siteTagsJson(true))
         if (path === '/admin/site/tags' && method === 'PUT') {
           const list = checkTags(b.tags)
@@ -1629,7 +1647,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
         // ---- chat reports (GET /api/v2/chat-reports[/users]; the cursor is the last id or index served) ----
         if (path === '/api/v2/chat-reports/users' && method === 'GET') {
           const from = Number(url.searchParams.get('cursor')) || 0
-          const limit = Math.min(Number(url.searchParams.get('limit')) || 50, 500)
+          const limit = limitOf(url, 50, 500)
           const keys = [...new Set(chatReports.map((r) => r.user_key))]
           const users = keys.map((k) => {
             const mine = chatReports.filter((r) => r.user_key === k)
@@ -1645,11 +1663,9 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
         }
         if (path === '/api/v2/chat-reports' && method === 'GET') {
           const before = Number(url.searchParams.get('cursor')) || Infinity
-          const limit = Math.min(Number(url.searchParams.get('limit')) || 50, 500)
           const key = url.searchParams.get('user_key')
           const rows = chatReports.filter((r) => r.id < before && (!key || r.user_key === key))
-          const items = rows.slice(0, limit)
-          return send(res, 200, { items, next_cursor: rows.length > limit ? String(items.at(-1)!.id) : null })
+          return sendPage(res, rows, limitOf(url, 50, 500))
         }
 
         // ---- storage ----
@@ -1720,10 +1736,8 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
           const parent = Number(url.searchParams.get('parent')) || null
           const before = Number(url.searchParams.get('cursor')) || Infinity
           const dismissed = url.searchParams.get('dismissed')
-          const limit = Math.min(Number(url.searchParams.get('limit')) || 50, 200)
           const rows = jobs.filter((j) => j.id < before && (!wanted.length || wanted.includes(j.state)) && (!subject || (j.vodId && `vod:${j.vodId}` === subject)) && (!kind || j.kind === kind) && (!parent || j.parentId === parent) && (dismissed == null || !!j.dismissedAt === (dismissed === 'true')))
-          const items = rows.slice(0, limit)
-          return send(res, 200, { items: items.map(v2Job), next_cursor: rows.length > limit ? String(items[items.length - 1]!.id) : null })
+          return sendPage(res, rows, limitOf(url, 50, 200), v2Job)
         }
         if (path === '/api/v2/jobs/counts' && method === 'GET') {
           const kind = url.searchParams.get('kind')
@@ -1769,7 +1783,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
               if (!p) break
               root = up = p
             }
-            const limit = Math.min(Number(url.searchParams.get('limit')) || 200, 200)
+            const limit = limitOf(url, 200, 200)
             const tree = [root]
             for (let i = 0; i < tree.length; i++) tree.push(...jobs.filter((j) => j.parentId === tree[i]!.id))
             const items = tree.sort((a, b) => a.id - b.id).slice(0, limit)
@@ -1792,7 +1806,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
           if (action === 'events' && method === 'GET') {
             // The cursor is the last event id served; next_cursor is never null, so the page can keep following.
             const after = Number(url.searchParams.get('cursor')) || 0
-            const limit = Math.min(Number(url.searchParams.get('limit')) || 200, 1000)
+            const limit = limitOf(url, 200, 1000)
             const items = (events.get(job.id) ?? []).filter((e) => e.seq > after).slice(0, limit)
               .map(({ seq: id, ...e }) => ({ id, ...e }))
             return send(res, 200, { items, next_cursor: String(items.length ? items[items.length - 1]!.id : after) })
@@ -1832,7 +1846,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
             return done()
           }
           if (action === 'cancel') {
-            if (!['queued', 'paused', 'running'].includes(job.state)) return conflict('only unfinished jobs can be cancelled')
+            if (!isActive(job)) return conflict('only unfinished jobs can be cancelled')
             if (job.state === 'running' && KINDS[job.kind]!.cooperative) {
               job.cancelRequested = true
               log(job, 'Cancel requested', 'warning')
@@ -1858,13 +1872,12 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
               const aDur = durOf(vod)
               const ends = Date.parse(vod.createdAt) + aDur * 1000
               const page = (await publicJson(publicApi, `/vods?createdAt[$gt]=${encodeURIComponent(vod.createdAt)}&$sort[createdAt]=1&$limit=3`)) as { data: Json[] }
-              const norm = (t: unknown) => String(t ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
               return send(res, 200, {
                 vod: { id: vod.id, streamId: vod.stream_id ?? null, title: vod.title, createdAt: vod.createdAt, duration: vod.duration, endsAt: new Date(ends).toISOString(), mergedInto: vod.merged_into ?? null },
                 withinMinutes: 30,
                 candidates: page.data.filter((c) => !vods.get(String(c.id))?.merged_into && !deleted.has(String(c.id))).map((c) => {
                   const gap = Math.round((Date.parse(c.createdAt) - Date.parse(vod.createdAt)) / 1000) - aDur
-                  return { id: c.id, streamId: c.stream_id ?? null, title: c.title, createdAt: c.createdAt, duration: c.duration, gap, overlaps: gap < 0, titlesMatch: norm(c.title) === norm(vod.title) }
+                  return { id: c.id, streamId: c.stream_id ?? null, title: c.title, createdAt: c.createdAt, duration: c.duration, gap, overlaps: gap < 0, titlesMatch: sameTitle(c.title, vod.title) }
                 }),
               })
             }
@@ -1918,7 +1931,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
               const sv = synthetics.get(id)
               if (sv && ('duration' in b || 'createdAt' in b)) return fail(res, 400, "a synthetic VOD's duration and date come from its segments")
               const row: Json = sv ?? vod
-              if ('tags' in b) row.tags = [...new Set((b.tags as unknown[]).map((t) => String(t).trim()).filter(Boolean))]
+              if ('tags' in b) row.tags = cleanTags(b.tags)
               if ('title' in b) row.title = b.title.trim()
               if ('hidden' in b) {
                 if (b.hidden) hidden.add(id)
@@ -1994,7 +2007,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
               return send(res, 200, { error: false, msg, deleted: [...gone], failed, describeJobs, vod: adminVod(vod) })
             }
             if (part === 'rearchive' && method === 'POST') {
-              if (vod.merged_into || splicesOf(id).some((sp) => !sp.undoneAt)) return fail(res, 409, `vod ${id} was merged or split; it no longer matches Twitch's VOD of that id`)
+              if (wasSpliced(id, vod)) return fail(res, 409, splicedMsg(id))
               const type = b.type ?? 'vod'
               if (!['vod', 'live'].includes(type)) return fail(res, 400, 'type must be vod or live')
               if (b.part != null && !(Number.isInteger(b.part) && b.part >= 1)) return fail(res, 400, 'part must be a whole number >= 1')
@@ -2023,7 +2036,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
         }
         if (path === '/admin/twitch/videos' && method === 'GET') {
           return send(res, 200, { data: (await twitchVideos(publicApi)).map((v) => {
-            const job = jobs.find((j) => j.kind === 'archive' && j.vodId === v.id && isActive(j))
+            const job = activeArchive(v.id)
             const row = imported.has(v.id) ? null : vods.get(v.id)
             return {
               id: v.id, title: v.title, createdAt: v.createdAt, duration: v.duration, thumbnailUrl: v.thumbnailUrl,
@@ -2039,7 +2052,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
           const onTwitch = new Set((await twitchVideos(publicApi)).map((v) => v.id))
           const added: Json[] = [], skipped: Json[] = []
           for (const id of new Set(ids as string[])) {
-            const active = jobs.find((j) => j.kind === 'archive' && j.vodId === id && isActive(j))
+            const active = activeArchive(id)
             if (!onTwitch.has(id)) skipped.push({ vodId: id, reason: 'Not on Twitch' })
             else if (active) skipped.push({ vodId: id, reason: `Archive job ${active.id} is already ${active.state}` })
             else {
@@ -2063,7 +2076,6 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
         if (path === '/api/v2/audit') {
           // The cursor is opaque to the page; here it is just the last id served.
           const before = Number(url.searchParams.get('cursor')) || Infinity
-          const limit = Math.min(Number(url.searchParams.get('limit')) || 50, 500)
           const p = (k: string) => url.searchParams.get(k)?.trim() || ''
           // action and target: a prefix ending in . or :, else exact.
           const match = (v: string, want: string) => !want || (/[.:]$/.test(want) ? v.startsWith(want) : v === want)
@@ -2076,8 +2088,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
             (!p('actor_kind') || a.actor_kind === p('actor_kind')) &&
             (!p('outcome') || a.outcome === p('outcome')) &&
             (!actor || String(a.actor_login ?? '').toLowerCase() === who))
-          const items = rows.slice(0, limit)
-          return send(res, 200, { items, next_cursor: rows.length > limit ? String(items[items.length - 1]!.id) : null })
+          return sendPage(res, rows, limitOf(url, 50, 500))
         }
 
         // ---- the worker's VOD routes: each starts a job ----
@@ -2088,8 +2099,7 @@ export function adminMock(base = '/backend-admin', publicApi = 'https://vods.vex
           if (needsVod.includes(path) && !(await vodOf(publicApi, vodId))) return fail(res, 404, 'No such VOD')
           // A merged or split VOD no longer matches Twitch's VOD of that id: the worker refuses to re-fetch it.
           const twitch = ['/admin/chapters', '/admin/emotes', '/admin/logs', '/admin/duration', '/admin/download', '/admin/reupload', '/admin/delete', '/admin/hls/download', '/admin/bot-chat']
-          if (twitch.includes(path) && (vods.get(vodId)?.merged_into || splicesOf(vodId).some((sp) => !sp.undoneAt)))
-            return fail(res, 409, `vod ${vodId} was merged or split; it no longer matches Twitch's VOD of that id`)
+          if (twitch.includes(path) && wasSpliced(vodId, vods.get(vodId))) return fail(res, 409, splicedMsg(vodId))
           switch (path) {
             case '/admin/chapters': return start('chapters', `Saving Chapters for ${vodId}`)
             case '/admin/emotes': return start('emotes', b.force ? 'Saving emotes (overwriting)…' : 'Saving emotes…')

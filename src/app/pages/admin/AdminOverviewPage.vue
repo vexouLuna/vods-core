@@ -19,13 +19,13 @@ import {
   twitchAppLine,
   uploadStandingLine,
   youtubeCheckLine,
-  youtubeCheckMessage,
 } from '../../admin/health'
 import ManageShell from '../../admin/ManageShell.vue'
 import TwitchViewerTile from '../../admin/TwitchViewerTile.vue'
 import YoutubeProblems from '../../admin/YoutubeProblems.vue'
 import { platform } from '../../admin/platform'
 import { admin } from '../../admin/session'
+import { useYoutubeCheck } from '../../admin/useYoutubeCheck'
 import { site } from '../../site'
 
 const { data: health, error, loading, refresh } = usePoll((signal) => admin.health(signal), 15_000)
@@ -53,23 +53,9 @@ const { data: stuck, error: stuckError } = usePoll((signal) => stuckVods(signal)
 const storage = ref<StorageView | null>(null)
 const storageDone = ref(false)
 // Whether the uploads are still on YouTube and whole: the worker's last check (an older worker has none: no tile).
-const { data: ytCheck, error: ytCheckError, refresh: refreshYtCheck } = usePoll((signal) => admin.youtubeVideos(signal), 60_000)
+const { data: ytCheck, error: ytCheckError, checking, check: checkYoutube } = useYoutubeCheck()
 // The last two weeks' VODs here; the older problems (some never fixable) are on /manage/youtube.
 const problems = computed(() => splitProblems(ytCheck.value?.last))
-const checking = ref(false)
-async function checkYoutube() {
-  checking.value = true
-  try {
-    const res = await admin.checkYoutubeVideos()
-    ytCheck.value = res
-    if (res.last) toast.show(youtubeCheckMessage(res.last), { duration: 4000 })
-  } catch (e) {
-    toast.show(`Couldn't check the uploads on YouTube: ${errorText(e)}`, { kind: 'error', duration: 6000 })
-    void refreshYtCheck()
-  } finally {
-    checking.value = false
-  }
-}
 onMounted(async () => {
   document.title = `Overview · Manage · ${site.name}`
   try {

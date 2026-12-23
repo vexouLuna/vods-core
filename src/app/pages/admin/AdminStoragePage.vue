@@ -42,7 +42,8 @@ const disk = computed(() => view.value?.disk ?? null)
 const folders = computed(() =>
   (view.value?.folders ?? []).filter((f) => (area.value === 'all' || f.area === area.value) && (!staleOnly.value || f.stale)),
 )
-const staleBytes = computed(() => (view.value?.folders ?? []).filter((f) => f.stale).reduce((n, f) => n + f.bytes, 0))
+const staleFolders = computed(() => (view.value?.folders ?? []).filter((f) => f.stale))
+const staleBytes = computed(() => staleFolders.value.reduce((n, f) => n + f.bytes, 0))
 const archiveBytes = computed(() => (view.value?.folders ?? []).filter((f) => !f.stale).reduce((n, f) => n + f.bytes, 0))
 /** The used part of the disk split into the archive's own folders, stale ones and anything else, as % of the disk. */
 const usage = computed(() => {
@@ -53,7 +54,7 @@ const usage = computed(() => {
   const stale = Math.min(staleBytes.value, d.used - archive)
   return { archive: pct(archive), stale: pct(stale), other: pct(d.used - archive - stale) }
 })
-const staleCount = computed(() => (view.value?.folders ?? []).filter((f) => f.stale).length)
+const staleCount = computed(() => staleFolders.value.length)
 
 const columns: TableColumn[] = [
   { key: 'name', label: 'Folder', sortable: true },

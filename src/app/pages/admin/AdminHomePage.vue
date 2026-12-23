@@ -77,7 +77,7 @@ function add() {
   const id = newCardId()
   const t = adding.value
   const card: HomeCard =
-    t === 'live' || t === 'games' ? { id, type: t === 'live' ? 'live' : 'games' } : { id, type: 'vods', tag: VODS_TAG, count: t === 'one' ? 1 : 2 }
+    t === 'live' || t === 'games' ? { id, type: t } : { id, type: 'vods', tag: VODS_TAG, count: t === 'one' ? 1 : 2 }
   cards.value = [...cards.value, card]
 }
 const setTag = (i: number, tag: string) => (cards.value = cards.value.map((c, j) => (j === i && c.type === 'vods' ? { ...c, tag } : c)))

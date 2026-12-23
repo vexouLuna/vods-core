@@ -63,7 +63,7 @@ function coverStyle(r: CensorDraft): Record<string, string> {
   const b = boxPx(r.region, props.frame.w, props.frame.h)
   const style: Record<string, string> = { left: `${b.x * k}px`, top: `${b.y * k}px`, width: `${b.w * k}px`, height: `${b.h * k}px` }
   if (r.video === 'color') style.background = r.color
-  if (r.video === 'blur') style['--blur'] = `${blurRadius(r.region ? b : boxPx(null, props.frame.w, props.frame.h), aloneCover(drawn.value)) * k}px`
+  if (r.video === 'blur') style['--blur'] = `${blurRadius(b, aloneCover(drawn.value)) * k}px`
   if (r.video === 'pixelate') style['--block'] = `${pixelBlock(b) * k}px`
   return style
 }

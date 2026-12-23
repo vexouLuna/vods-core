@@ -893,8 +893,7 @@ export class AdminClient {
   }
   /** The bytes from `offset` (at most `chunk_bytes`); 409 `offset_mismatch` carries `received_bytes` to go on from. */
   putChunk(id: string, offset: number, chunk: Blob, signal?: AbortSignal): Promise<CustomUpload> {
-    const raw = chunk.type ? chunk : new Blob([chunk], { type: 'application/octet-stream' })
-    return this.request('PUT', `/api/v2/uploads/${enc(id)}?offset=${offset}`, raw, signal)
+    return this.request('PUT', `/api/v2/uploads/${enc(id)}?offset=${offset}`, chunk, signal)
   }
   cancelUpload(id: string): Promise<CustomUpload> {
     return this.request('DELETE', `/api/v2/uploads/${enc(id)}`)
@@ -922,10 +921,7 @@ export class AdminClient {
       credentials: 'same-origin',
       signal,
     })
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}))
-      throw new ProblemError(res.status, body && typeof body === 'object' ? body : {}, null, res.statusText)
-    }
+    if (!res.ok) throw await ProblemError.from(res)
     return res.blob()
   }
   /** A job setting the template's thumbnail again on the VOD's uploads of `type` (only `parts`, if given). */
@@ -951,7 +947,7 @@ export class AdminClient {
   }
   /** The audio file as it is; the worker keeps it only if it reads as audio (422 `not_audio`), at most 25 MB (413). */
   addSong(name: string, file: Blob): Promise<CensorSong> {
-    return this.request('POST', `/api/v2/songs?name=${encodeURIComponent(name)}`, file.type ? file : new Blob([file], { type: 'application/octet-stream' }))
+    return this.request('POST', `/api/v2/songs?name=${encodeURIComponent(name)}`, file)
   }
   /** 409 `file_in_use` (`extra.file` {kind, id}, `extra.used_by` [{kind: 'vod', id}]) while a censor range plays it. */
   deleteSong(id: string): Promise<CensorSong> {

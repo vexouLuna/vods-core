@@ -16,7 +16,7 @@ import TwitchImportDialog from '../../admin/TwitchImportDialog.vue'
 import { admin } from '../../admin/session'
 import { jobStatus, uploadStatus } from '../../admin/status'
 import { VOD_BATCH, useVodBatch, vodBatchTargets, type VodBatchAction } from '../../admin/vodBatch'
-import { AUTO_TAGS, tagConfig } from '../../lib/vodTags'
+import { isAutoTag, tagConfig } from '../../lib/vodTags'
 import { watchDebounced } from '../../composables/watchDebounced'
 import { site } from '../../site'
 
@@ -127,7 +127,7 @@ const tickAll = (on: boolean) => (selected.value = on ? vods.value.map((v) => v.
 /** The site's own tags; the automatic ones (new, updated, compilation) aren't set by hand. */
 const tagOptions = computed<Option[]>(() =>
   Object.keys(tagConfig.value)
-    .filter((t) => !AUTO_TAGS.includes(t))
+    .filter((t) => !isAutoTag(t))
     .map((t) => ({ value: t, label: t })),
 )
 const batchTag = ref<string>()
@@ -168,7 +168,6 @@ const rows = computed(() =>
 )
 
 const findOpen = ref(false)
-const jobHref = (id: number) => `/manage/jobs/${id}`
 
 // Add a VOD the monitor missed
 const addOpen = ref(false)
@@ -272,7 +271,7 @@ onMounted(() => {
         <template #cell-status="{ row }">
           <span class="status">
             <UiChip v-if="row.upload" :tone="row.upload.tone" :title="row.upload.title">{{ row.upload.text }}</UiChip>
-            <RouterLink v-for="j in row.jobs" :key="j.id" :to="jobHref(j.id)" class="job"><UiChip :tone="j.tone" :title="j.title">{{ j.text }}</UiChip></RouterLink>
+            <RouterLink v-for="j in row.jobs" :key="j.id" :to="`/manage/jobs/${j.id}`" class="job"><UiChip :tone="j.tone" :title="j.title">{{ j.text }}</UiChip></RouterLink>
           </span>
         </template>
       </UiTable>
@@ -303,8 +302,7 @@ onMounted(() => {
 <style scoped>
 .states { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 1px 3px; margin-right: 2px; border: 1px dashed var(--vods-muted); border-radius: var(--vods-radius-group); vertical-align: middle; }
 a { color: inherit; }
-.search { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-.search { align-items: center; }
+.search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
 .search > :first-child { flex: 1 1 260px; max-width: 480px; }
 .title { margin-right: 6px; }
 .status { display: flex; flex-wrap: wrap; gap: 4px; }
