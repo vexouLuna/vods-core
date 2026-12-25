@@ -14,7 +14,7 @@ import { toClock } from '../../../index'
 import { computed, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { errorText } from '@vex/platform-web'
-import { JobsTable, usePoll } from '@vex/platform-web/vue'
+import { JobsTable } from '@vex/platform-web/vue'
 import { followedGames, type AdminVod, type PlaythroughWindow, type SyntheticDmca, type SyntheticInput, type SyntheticVod } from '../../admin/api'
 import DetailsEditor from '../../admin/DetailsEditor.vue'
 import GameIdListInput, { type GameRef } from '../../admin/GameIdListInput.vue'
@@ -22,6 +22,7 @@ import ManageShell from '../../admin/ManageShell.vue'
 import PlaythroughBuilder from '../../admin/PlaythroughBuilder.vue'
 import { admin } from '../../admin/session'
 import { platform, vodSubject } from '../../admin/platform'
+import { useVodJobs } from '../../admin/useVodJobs'
 import TimeInput from '../../admin/TimeInput.vue'
 import VodActions from '../../admin/VodActions.vue'
 import VodHeaderPanel from '../../admin/VodHeaderPanel.vue'
@@ -89,10 +90,12 @@ async function load() {
     fill(v)
     full.value = f
   } catch (e) {
-    if (!isLatest()) return
-    if ((e as { status?: number }).status === 404) notFound.value = true
-    else loadError.value = errorText(e)
+    if (isLatest()) loadFailed(e)
   }
+}
+function loadFailed(e: unknown) {
+  if ((e as { status?: number }).status === 404) notFound.value = true
+  else loadError.value = errorText(e)
 }
 /** /manage/synthetic/new?from=<id>: the new-VOD form filled from `from`, with a free id (see copyOf for what isn't carried). */
 async function startCopy(from: string, isLatest: () => boolean) {
@@ -113,9 +116,7 @@ async function startCopy(from: string, isLatest: () => boolean) {
     copiedFrom.value = from
     droppedAuto.value = followedGames(src.auto ?? null).length > 0
   } catch (e) {
-    if (!isLatest()) return
-    if ((e as { status?: number }).status === 404) notFound.value = true
-    else loadError.value = errorText(e)
+    if (isLatest()) loadFailed(e)
   }
 }
 const copiedFrom = ref<string | null>(null)
@@ -124,12 +125,7 @@ watch(() => [props.id, route.query.from], () => ((copiedFrom.value = null), (dro
 const reloadFull = async () => (full.value = await admin.vod(props.id!).catch(() => full.value))
 
 // Its jobs refresh on their own (none for a new one).
-const { data: jobPage, refresh: refreshJobs } = usePoll(
-  (signal) => (props.id ? platform.jobs({ subject: vodSubject(props.id), limit: 20 }, signal) : Promise.resolve(null)),
-  5_000,
-)
-const jobs = computed(() => jobPage.value?.items ?? [])
-const activeJobs = computed(() => jobs.value.filter((j) => j.state === 'running' || j.state === 'queued' || j.state === 'paused').length)
+const { jobs, activeJobs, refreshJobs } = useVodJobs(() => props.id)
 
 // ── its sources: hidden or shown together ──
 const sources = computed(() => [...new Set((vod.value?.segments ?? []).map((s) => s.vod_id))])

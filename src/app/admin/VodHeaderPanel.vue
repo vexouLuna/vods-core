@@ -3,31 +3,28 @@
 // title, tags and cut reason (PATCH /api/v2/vods/:id, which takes them on every VOD). The tags input shows the VOD's
 // states and automatic tags first, locked; its own tags are picked from the site's. The page's facts go in the slot.
 import { useToast } from '@vex/ui/utils'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { errorText } from '@vex/platform-web'
 import type { AdminVod } from './api'
-import { CUT_REASON_MAX, headerDraft, headerErrors, headerPatch, lockedTags, type HeaderDraft } from './edits'
+import { CUT_REASON_MAX, headerDraft, headerErrors, headerPatch, lockedTags } from './edits'
 import { admin } from './session'
+import { usePatchEditor } from './usePatchEditor'
 import { isAutoTag, tagConfig } from '../lib/vodTags'
 
 const props = defineProps<{ vod: AdminVod }>()
 const emit = defineEmits<{ saved: [vod: AdminVod] }>()
 const toast = useToast()
 
-const draft = ref<HeaderDraft>(headerDraft(props.vod))
-const error = ref<string | null>(null)
-const saving = ref(false)
-function reset() {
-  draft.value = headerDraft(props.vod)
-  error.value = null
-}
-watch(() => JSON.stringify(headerDraft(props.vod)), reset)
-
-const errors = computed(() => headerErrors(draft.value))
-const patch = computed(() => headerPatch(draft.value, props.vod))
-const dirty = computed(() => Object.keys(patch.value).length > 0)
-/** A VOD merged into another takes only `hidden`. */
-const merged = computed(() => !!props.vod.merged_into)
+const { draft, error, saving, errors, dirty, merged, reset, save } = usePatchEditor({
+  vod: () => props.vod,
+  draft: headerDraft,
+  validate: headerErrors,
+  patch: headerPatch,
+  saved: (vod) => {
+    toast.show('Saved', { duration: 3000 })
+    emit('saved', vod)
+  },
+})
 const locked = computed(() => lockedTags(props.vod))
 const options = computed(() =>
   Object.entries(tagConfig.value)
@@ -41,21 +38,6 @@ function suggest(s: { tag?: string; title?: string }) {
   if (s.title && !draft.value.title.trim()) draft.value.title = s.title
 }
 defineExpose({ suggest })
-
-async function save() {
-  if (errors.value.size || !dirty.value) return
-  saving.value = true
-  error.value = null
-  try {
-    const vod = await admin.updateVod(props.vod.id, patch.value)
-    toast.show('Saved', { duration: 3000 })
-    emit('saved', vod)
-  } catch (e) {
-    error.value = errorText(e)
-  } finally {
-    saving.value = false
-  }
-}
 
 // Visibility: hiding asks first, since the VOD's links stop working; showing it again doesn't.
 const hideOpen = ref(false)

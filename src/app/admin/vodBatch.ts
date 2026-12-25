@@ -4,6 +4,7 @@
 import { errorText } from '@vex/platform-web'
 import { ref } from 'vue'
 import type { VodListRow } from './api'
+import { vodsWord } from './health'
 import { admin } from './session'
 
 const CONCURRENCY = 4
@@ -61,8 +62,6 @@ const DONE: Record<VodBatchAction, (tag: string) => string> = {
   untag: (t) => `Took "${t}" off`,
 }
 
-const plural = (k: number) => `${k} VOD${k === 1 ? '' : 's'}`
-
 /** Runs batch actions one at a time; `done` hears each result (to refresh the list and untick what went). */
 export function useVodBatch(done?: (result: VodBatchResult) => void) {
   /** The action in flight, or null. */
@@ -102,7 +101,7 @@ export function useVodBatch(done?: (result: VodBatchResult) => void) {
       return { ok: ids.filter((id) => !skipped.has(id)), failed, message: detail ? `${res.msg}. ${detail}` : res.msg, error: !res.added.length }
     } catch (e) {
       const error = errorText(e)
-      return { ok: [], failed: ids.map((id) => ({ id, error })), message: `Couldn't queue ${plural(ids.length)}: ${error}`, error: true }
+      return { ok: [], failed: ids.map((id) => ({ id, error })), message: `Couldn't queue ${vodsWord(ids.length)}: ${error}`, error: true }
     }
   }
 
@@ -125,8 +124,8 @@ export function useVodBatch(done?: (result: VodBatchResult) => void) {
     const first = failed[0]
     const verb = DONE[action](tag)
     const message = first
-      ? `${verb} ${ok.length} of ${plural(targets.length)}. ${first.id}: ${first.error}${failed.length > 1 ? ` (and ${failed.length - 1} more)` : ''}`
-      : `${verb} ${plural(targets.length)}`
+      ? `${verb} ${ok.length} of ${vodsWord(targets.length)}. ${first.id}: ${first.error}${failed.length > 1 ? ` (and ${failed.length - 1} more)` : ''}`
+      : `${verb} ${vodsWord(targets.length)}`
     return { ok, failed, message, error: !!first }
   }
 

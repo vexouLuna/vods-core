@@ -20,14 +20,14 @@ export function normalizeChapter(c: RawChapter): Chapter {
   }
 }
 
+const isNum = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
+
 function normalizePreview(p: RawPreview | null | undefined): Preview | null {
   if (!p || p.v !== 1) return null
   const { interval, w, h, cols, rows, count } = p
-  const ok = [interval, w, h, cols, rows, count].every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0)
+  const ok = [interval, w, h, cols, rows, count].every((n) => isNum(n) && n > 0)
   return ok ? { interval, w, h, cols, rows, count } : null
 }
-
-const isNum = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
 
 /** An upload's `gaps`, sorted; malformed or empty ones are dropped. */
 function normalizeGaps(raw: unknown): UploadGap[] {

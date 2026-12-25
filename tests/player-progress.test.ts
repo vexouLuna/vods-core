@@ -2,30 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountYouTube, WatchPlayer, YT_STATE, type PlayerLike } from '../src/player'
 import { isResumable, LocalProgressStore, resumeAt, resumeProgress, type KeyValueStorage } from '../src/progress'
 import { Timeline } from '../src/timeline'
-import { fixtureVod } from './helpers'
-
-function fakePlayer() {
-  const state = { id: '', t: 0, s: YT_STATE.UNSTARTED as number, vol: 100, muted: false, rate: 1 }
-  const player: PlayerLike & { state: typeof state } = {
-    state,
-    loadVideoById: vi.fn((id: string, start = 0) => Object.assign(state, { id, t: start, s: YT_STATE.PLAYING })),
-    cueVideoById: vi.fn((id: string, start = 0) => Object.assign(state, { id, t: start, s: YT_STATE.CUED })),
-    seekTo: vi.fn((t: number) => (state.t = t)),
-    playVideo: vi.fn(() => (state.s = YT_STATE.PLAYING)),
-    pauseVideo: vi.fn(() => (state.s = YT_STATE.PAUSED)),
-    getCurrentTime: () => state.t,
-    getPlayerState: () => state.s,
-    mute: vi.fn(() => (state.muted = true)),
-    unMute: vi.fn(() => (state.muted = false)),
-    isMuted: () => state.muted,
-    setVolume: vi.fn((v: number) => (state.vol = v)),
-    getVolume: () => state.vol,
-    setPlaybackRate: vi.fn((r: number) => (state.rate = r)),
-    getPlaybackRate: () => state.rate,
-    destroy: vi.fn(),
-  }
-  return player
-}
+import { fakePlayer, fixtureVod, memoryStorage } from './helpers'
 
 describe('WatchPlayer', () => {
   beforeEach(() => vi.useFakeTimers())
@@ -281,11 +258,6 @@ describe('WatchPlayer', () => {
     expect(p.state.rate).toBe(1.5)
   })
 })
-
-function memoryStorage(): KeyValueStorage & { data: Map<string, string> } {
-  const data = new Map<string, string>()
-  return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) }
-}
 
 describe('LocalProgressStore', () => {
   it('saves, lists newest first, and caps the number of entries', async () => {

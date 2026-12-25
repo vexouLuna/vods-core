@@ -21,9 +21,10 @@ import MediaPreview from '../../admin/preview/MediaPreview.vue'
 import { providePreview } from '../../admin/preview/previewState'
 import SplicePanel from '../../admin/SplicePanel.vue'
 import { errorText, stamp } from '@vex/platform-web'
-import { JobsTable, usePoll } from '@vex/platform-web/vue'
+import { JobsTable } from '@vex/platform-web/vue'
 import { admin } from '../../admin/session'
-import { platform, vodSubject } from '../../admin/platform'
+import { vodSubject } from '../../admin/platform'
+import { useVodJobs } from '../../admin/useVodJobs'
 import VodActions from '../../admin/VodActions.vue'
 import VodHeaderPanel from '../../admin/VodHeaderPanel.vue'
 import YoutubeEditor from '../../admin/YoutubeEditor.vue'
@@ -56,9 +57,7 @@ async function load() {
 watch(() => props.id, load, { immediate: true })
 
 // The VOD's jobs refresh on their own; the VOD itself only reloads after an edit, so open forms keep their drafts.
-const { data: jobPage, refresh: refreshJobs } = usePoll((signal) => platform.jobs({ subject: vodSubject(props.id), limit: 20 }, signal), 5_000)
-const jobs = computed(() => jobPage.value?.items ?? [])
-const activeJobs = computed(() => jobs.value.filter((j) => j.state === 'running' || j.state === 'queued' || j.state === 'paused').length)
+const { jobs, activeJobs, refreshJobs } = useVodJobs(() => props.id)
 
 /** The spans doomtp-bot wasn't listening, as text. */
 const botGaps = computed(() =>
@@ -117,9 +116,6 @@ watch(tab, (t) => t !== 'censor' && (preview.selected.value = null))
 
 function saved(v: AdminVod) {
   vod.value = v
-}
-function jobStarted() {
-  refreshJobs()
 }
 function deleted() {
   router.replace('/manage/vods')
@@ -189,7 +185,7 @@ onMounted(() => (document.title = `VOD ${props.id} · Manage · ${site.name}`))
 
         <section class="panel vods-panel vx-glass-rim">
           <h2 class="vods-eyebrow">Actions</h2>
-          <VodActions :vod="vod" @job="jobStarted" @changed="load" @deleted="deleted" />
+          <VodActions :vod="vod" @job="refreshJobs" @changed="load" @deleted="deleted" />
         </section>
 
         <section v-if="!vod.synthetic" class="panel vods-panel vx-glass-rim">
@@ -236,7 +232,7 @@ onMounted(() => (document.title = `VOD ${props.id} · Manage · ${site.name}`))
 
           <section class="panel vods-panel vx-glass-rim">
             <h2 class="vods-eyebrow">Emotes</h2>
-            <EmotesPanel :vod-id="vod.id" :spliced="isSpliced(vod)" @job="jobStarted" />
+            <EmotesPanel :vod-id="vod.id" :spliced="isSpliced(vod)" @job="refreshJobs" />
           </section>
         </template>
       </template>

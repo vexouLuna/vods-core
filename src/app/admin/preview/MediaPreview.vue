@@ -8,7 +8,7 @@
 // nothing), offers YouTube instead, or takes them over behind a warning. Drafts are never touched.
 import { errorText, stamp } from '@vex/platform-web'
 import type { Option } from '@vex/ui'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { mountYouTube, normalizeVod, Timeline, toClock, WatchPlayer } from '../../../index'
 import { tenthsOf, timeAgo } from '../../lib/time'
 import type { AdminVod, MediaHolder, MediaList, MediaName } from '../api'
@@ -195,10 +195,8 @@ watch(lease.state, (s) => {
   }
 })
 
-onMounted(async () => {
-  await loadList()
-  // A server file waits for Load; a switch to YouTube (no file here) loads through the watcher above.
-})
+// A server file waits for Load; a switch to YouTube (no file here) loads through the watcher above.
+onMounted(loadList)
 onBeforeUnmount(() => {
   cancelAnimationFrame(raf)
   stopYouTube()
@@ -243,10 +241,10 @@ function barDown(e: PointerEvent) {
     dragEnd = { key: Number(t.dataset.key), end: t.dataset.end as 'start' | 'end' }
     bar.value!.setPointerCapture(e.pointerId)
     e.preventDefault()
-  } else if (t.dataset.key) {
-    preview.selected.value = Number(t.dataset.key)
-    seekTo(preview, barTime(e))
-  } else seekTo(preview, barTime(e))
+    return
+  }
+  if (t.dataset.key) preview.selected.value = Number(t.dataset.key)
+  seekTo(preview, barTime(e))
 }
 function barMove(e: PointerEvent) {
   if (!dragEnd) return

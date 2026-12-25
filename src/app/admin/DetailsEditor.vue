@@ -4,32 +4,28 @@
 // its details as they were. Title, tags and cut reason are in the header panel (VodHeaderPanel).
 import { useToast } from '@vex/ui/utils'
 import { computed, ref, watch } from 'vue'
-import { errorText } from '@vex/platform-web'
 import type { AdminVod } from './api'
-import { detailsDraft, detailsErrors, detailsPatch, type DetailsDraft } from './edits'
-import { admin } from './session'
+import { detailsDraft, detailsErrors, detailsPatch } from './edits'
 import TimeInput from './TimeInput.vue'
+import { usePatchEditor } from './usePatchEditor'
 
 const props = defineProps<{ vod: AdminVod }>()
 const emit = defineEmits<{ saved: [vod: AdminVod] }>()
 const toast = useToast()
 
-const draft = ref<DetailsDraft>(detailsDraft(props.vod))
-const error = ref<string | null>(null)
-const saving = ref(false)
-function reset() {
-  draft.value = detailsDraft(props.vod)
-  error.value = null
-}
-watch(() => JSON.stringify(detailsDraft(props.vod)), reset)
-
 /** Where the last chapter ends: the duration can't be shorter. */
 const contentEnd = computed(() => Math.max(0, ...(props.vod.chapters ?? []).map((c) => c.start + (c.length ?? c.end))))
 const synthetic = computed(() => !!props.vod.synthetic)
-const errors = computed(() => detailsErrors(draft.value, contentEnd.value, synthetic.value))
-const patch = computed(() => detailsPatch(draft.value, props.vod))
-const dirty = computed(() => Object.keys(patch.value).length > 0)
-const merged = computed(() => !!props.vod.merged_into)
+const { draft, error, saving, errors, dirty, merged, reset, save } = usePatchEditor({
+  vod: () => props.vod,
+  draft: detailsDraft,
+  validate: (d) => detailsErrors(d, contentEnd.value, synthetic.value),
+  patch: detailsPatch,
+  saved: (vod) => {
+    toast.show('Details saved', { duration: 3000 })
+    emit('saved', vod)
+  },
+})
 
 // The date (typed as YYYY-MM-DD) and the time are two inputs over the draft's one `datetime-local` value.
 const date = computed({
@@ -57,21 +53,6 @@ const fallback = computed(() =>
 const preview = computed(() => (errors.value.has('thumbnailUrl') ? null : draft.value.thumbnailUrl.trim() || fallback.value))
 const previewBroken = ref(false)
 watch(preview, () => (previewBroken.value = false))
-
-async function save() {
-  if (errors.value.size || !dirty.value) return
-  saving.value = true
-  error.value = null
-  try {
-    const vod = await admin.updateVod(props.vod.id, patch.value)
-    toast.show('Details saved', { duration: 3000 })
-    emit('saved', vod)
-  } catch (e) {
-    error.value = errorText(e)
-  } finally {
-    saving.value = false
-  }
-}
 </script>
 
 <template>
