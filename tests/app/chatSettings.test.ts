@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { chatName } from '@vex/platform-web/chat'
-import { chatSourceFor, readSaved, WIDTH_DEFAULT } from '../../src/app/composables/useChatSettings'
+import { readSaved, WIDTH_DEFAULT } from '../../src/app/composables/useChatSettings'
+import { chatSourceFor } from '../../src/vue'
 
 describe('chatSourceFor', () => {
   it('asks for the choice as is until the VOD says which chats it has', () => {

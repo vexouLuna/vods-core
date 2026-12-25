@@ -4,9 +4,9 @@
 // (playthroughs) with what each one is, and the most played games. A tag card shows only while its tag is a home
 // category, whatever the saved cards say. The full lists are their own pages (the header and each card's "see all" button); a game card
 // opens the VODs list narrowed to that game.
-import { resumeProgress, type GamePlayed, type LiveStatus, type Progress, type Vod } from '../../index'
+import type { LiveStatus } from '../../index'
 import { useVods, useVodsContext } from '../../vue/index'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import LatestOne from '../components/LatestOne.vue'
 import LatestTagged from '../components/LatestTagged.vue'
@@ -14,13 +14,14 @@ import LatestVod from '../components/LatestVod.vue'
 import LiveNow from '../components/LiveNow.vue'
 import MostPlayed from '../components/MostPlayed.vue'
 import VodsShell from '../components/VodsShell.vue'
-import { loadGamesPlayed } from '../lib/gamesPlayed'
+import { useGamesPlayed } from '../composables/useGamesPlayed'
+import { useResume } from '../composables/useResume'
 import { shownHomeCards, siteOptions } from '../lib/siteOptions'
 import { tagConfig } from '../lib/vodTags'
 import { site } from '../site'
 import { listPath, parseListQuery, toApiFilter, toListQuery } from '../lib/listQuery'
 
-const { client, progress } = useVodsContext()
+const { client } = useVodsContext()
 const router = useRouter()
 
 const cards = computed(() => shownHomeCards(siteOptions.value.homeCards, tagConfig.value))
@@ -35,24 +36,10 @@ const earlier = computed(() => latestVods.value.slice(1))
 const live = shallowRef<LiveStatus | null>(null)
 client.liveStatus().then((s) => (live.value = s)).catch(() => undefined)
 
-const games = shallowRef<GamePlayed[] | null>(null)
-const gamesError = ref<string | null>(null)
-function fetchGames(retry = false) {
-  gamesError.value = null
-  loadGamesPlayed(client, retry)
-    .then((g) => (games.value = g))
-    .catch((e: Error) => (gamesError.value = e.message || 'Something went wrong'))
-}
-fetchGames()
+const { games, gamesError, fetchGames } = useGamesPlayed()
 const openGame = (game: string) => router.push({ path: listPath('vods'), query: toListQuery({ ...parseListQuery({}), game }) })
 
-const saved = shallowRef(new Map<string, Progress>())
-progress
-  .list(500)
-  .then((all) => (saved.value = new Map(all.map((p) => [p.vodId, p]))))
-  .catch(() => undefined)
-/** Where to pick a VOD up, if anywhere: one that grew since it was finished (a playthrough's new stream) at the new part. */
-const resumeOf = (v: Vod) => resumeProgress(saved.value.get(v.id), v.duration)
+const resumeOf = useResume()
 </script>
 
 <template>

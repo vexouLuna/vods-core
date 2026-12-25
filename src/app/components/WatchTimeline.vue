@@ -3,34 +3,12 @@
 // chapters hatched, parts that can't play hatched red, a dotted line through the bar where a part changes, and marks
 // above (a playthrough's streams; none for a plain VOD). Click, drag or use the arrow keys to seek (VOD seconds). The logic is
 // useTimeline's; this draws it.
-import { toClock, type PartStatus, type PlayableTimeline, type Span } from '../../index'
-import { useTimeline, type TimelineMark } from '../composables/useTimeline'
+import { toClock } from '../../index'
+import { useTimeline, type TimelineProps } from '../composables/useTimeline'
 import { art } from '../art'
 import SnailMarker from './SnailMarker.vue'
 
-const props = defineProps<{
-  timeline: PlayableTimeline
-  /** The stretch of VOD time the bar covers. */
-  range: Span
-  /** VOD seconds, or a getter for them (so the page passing it doesn't re-render on every tick). */
-  time: number | (() => number)
-  status: readonly PartStatus[]
-  /** The labels above the bar: each chapter (a game) or each stream of a playthrough. */
-  marks?: readonly TimelineMark[]
-  /**
-   * Where a playthrough moves on to its next stream. Each gets a small hollow break with a jagged line: it takes room
-   * on the bar but no time (unlike a "stream down" gap inside a stream, which is time the stream was down).
-   */
-  breaks?: readonly number[]
-  /** Where a stream jumps within its VOD (`skipped`: source seconds left out; below 0, it goes back). */
-  jumps?: readonly { at: number; skipped: number }[]
-  /** Colours per game (gamePalette of the VOD), shared with the posters. */
-  palette: Map<string, string>
-  /** The snail on the playhead crawls while this is on, and sleeps otherwise. */
-  playing?: boolean
-  /** Playback speed, which the snail crawls at. */
-  rate?: number
-}>()
+const props = defineProps<TimelineProps>()
 const emit = defineEmits<{ seek: [t: number] }>()
 
 const {

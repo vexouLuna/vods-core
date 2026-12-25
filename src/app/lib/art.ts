@@ -7,6 +7,13 @@ export interface GameArt {
   image?: string
 }
 
+/** One chapter's game for UiPosters, in its colour from the VOD's palette. */
+export const poster = (c: Pick<Chapter, 'name' | 'image'>, palette?: ReadonlyMap<string, string>) => ({
+  name: c.name,
+  image: boxArt(c.image) ?? undefined,
+  color: palette?.get(c.name),
+})
+
 /** Distinct games in chapter order, each with its box art if any chapter of it has one. A merge's gap isn't a game. */
 export function gamesWithArt(chapters: readonly Chapter[]): GameArt[] {
   const out = new Map<string, GameArt>()

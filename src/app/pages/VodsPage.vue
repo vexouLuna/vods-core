@@ -4,14 +4,14 @@
 // search of titles and games, game dropdown with every game in the archive, tag, date range, hide the VODs cut in full;
 // all combinable and kept in the URL), the viewer's View menu (what cards are headlined with), a grid of cards, and
 // "load more". On phones the bar wraps. A tag on a card links here narrowed to it (ThumbTags).
-import { resumeProgress, type GamePlayed, type Progress, type Vod } from '../../index'
-import { useVods, useVodsContext } from '../../vue/index'
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { useVods } from '../../vue/index'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GamePicker from '../components/GamePicker.vue'
 import TagPicker from '../components/TagPicker.vue'
 import VodCard from '../components/VodCard.vue'
-import { loadGamesPlayed } from '../lib/gamesPlayed'
+import { useGamesPlayed } from '../composables/useGamesPlayed'
+import { useResume } from '../composables/useResume'
 import { hasFilters, parseListQuery, tabs, toApiFilter, toListQuery, type ListState, type Tab } from '../lib/listQuery'
 import { site, vodsConfig } from '../site'
 import VodsShell from '../components/VodsShell.vue'
@@ -20,7 +20,6 @@ import { setTitleMode, titleMode, type TitleMode } from '../lib/vodTitle'
 
 const props = defineProps<{ tab: Tab }>()
 
-const { client, progress } = useVodsContext()
 const route = useRoute()
 const router = useRouter()
 const state = computed(() => parseListQuery(route.query, props.tab))
@@ -57,15 +56,7 @@ const cancelSearch = watchDebounced(
 )
 
 // ---- games: every game in the archive ----
-const games = shallowRef<GamePlayed[] | null>(null)
-const gamesError = ref<string | null>(null)
-function fetchGames(retry = false) {
-  gamesError.value = null
-  loadGamesPlayed(client, retry)
-    .then((g) => (games.value = g))
-    .catch((e: Error) => (gamesError.value = e.message || 'Something went wrong'))
-}
-fetchGames()
+const { games, gamesError, fetchGames } = useGamesPlayed()
 const game = computed({
   get: () => state.value.game,
   set: (g: string) => go({ game: g }),
@@ -122,13 +113,7 @@ const TITLE_OPTIONS: { value: TitleMode; label: string }[] = [
 const titles = computed({ get: titleMode, set: setTitleMode })
 
 // ---- resume positions ----
-const saved = shallowRef(new Map<string, Progress>())
-progress
-  .list(500)
-  .then((all) => (saved.value = new Map(all.map((p) => [p.vodId, p]))))
-  .catch(() => undefined)
-/** Where to pick each listed VOD up, if anywhere: one that grew since it was finished (a playthrough's new stream) at the new part. */
-const resumeOf = (v: Vod) => resumeProgress(saved.value.get(v.id), v.duration)
+const resumeOf = useResume()
 const resume = computed(() => new Map(vods.value.map((v) => [v.id, resumeOf(v)])))
 
 const countText = computed(() => `${(shownFrom.value + vods.value.length).toLocaleString()} of ${total.value.toLocaleString()}`)

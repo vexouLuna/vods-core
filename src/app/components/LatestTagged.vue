@@ -5,11 +5,13 @@
 // A complete one says so once: by its drawn tag when the site draws `complete`, else by a chip. Hidden while there are
 // none or they couldn't load.
 import { gamePalette } from '@vex/ui/utils'
-import { boxArt, isFinished, toClock, watchPath, type Progress, type Vod } from '../../index'
+import { isFinished, toClock, watchPath, type Progress, type Vod } from '../../index'
 import { computed } from 'vue'
 import { useVods } from '../../vue/index'
 import SeeAllButton from './SeeAllButton.vue'
 import VodCard from './VodCard.vue'
+import { poster } from '../lib/art'
+import { fullDate } from '../lib/dates'
 import { COMPLETE_TAG, tagConfig, tagStyle } from '../lib/vodTags'
 
 const props = defineProps<{ tag: string; resume: (v: Vod) => Progress | null | undefined }>()
@@ -23,17 +25,13 @@ function details(v: Vod, p: Progress | null | undefined) {
   const s = v.synthetic
   const names = [...new Set(v.chapters.filter((c) => c.kind !== 'gap').map((c) => c.name))]
   const palette = gamePalette(names)
-  const games = names.map((name) => {
-    const c = v.chapters.find((ch) => ch.name === name)!
-    return { name, image: boxArt(c.image) ?? undefined, color: palette.get(name) }
-  })
-  const day = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  const games = names.map((name) => poster(v.chapters.find((ch) => ch.name === name)!, palette))
   const first = s?.firstLiveAt ?? v.createdAt
   const last = s?.lastLiveAt ?? first
   return {
     games,
     streams: s ? new Set(s.segments.map((g) => g.stream)).size : 0,
-    played: day(first) === day(last) ? day(first) : `${day(first)} → ${day(last)}`,
+    played: fullDate(first) === fullDate(last) ? fullDate(first) : `${fullDate(first)} → ${fullDate(last)}`,
     complete: v.tags.includes(COMPLETE_TAG),
     to: watchPath(v, p?.t),
     you: you(v, p),
@@ -48,7 +46,12 @@ function you(v: Vod, p: Progress | null | undefined) {
   return { text: `You're ${pct}% in, at ${toClock(p.t)}`, cta: `▶ Resume at ${toClock(p.t)}` }
 }
 
-const entries = computed(() => vods.value.map((vod) => ({ vod, progress: props.resume(vod), ...details(vod, props.resume(vod)) })))
+const entries = computed(() =>
+  vods.value.map((vod) => {
+    const progress = props.resume(vod)
+    return { vod, progress, ...details(vod, progress) }
+  }),
+)
 </script>
 
 <template>

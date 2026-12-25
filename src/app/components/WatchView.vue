@@ -9,7 +9,7 @@
 // is part of. When a playthrough plays on into its next stream, a card over the video says so and counts down to go on;
 // when any VOD plays to its end, a card like it suggests another one to watch.
 import { gamePalette, learnGameColors, useToast } from '@vex/ui/utils'
-import { boxArt, gamesOf, toClock, watchPath, type DriveFile, type PlayableTimeline, type Position, type SegmentTimeline, type Span, type Vod } from '../../index'
+import { gamesOf, toClock, watchPath } from '../../index'
 import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import VolumeControl from './VolumeControl.vue'
@@ -20,37 +20,21 @@ import CountdownRing from './CountdownRing.vue'
 import NextVodPreview from './NextVodPreview.vue'
 import TickText from './TickText.vue'
 import WatchTimeline from './WatchTimeline.vue'
-import { useWatchView } from '../composables/useWatchView'
+import { useWatchView, type WatchViewProps } from '../composables/useWatchView'
 import { WIDTH_DEFAULT, WIDTH_MIN } from '../composables/useChatSettings'
 import type { TimelineMark } from '../composables/useTimeline'
-import { setPreferredTrack, type Track } from '../lib/tracks'
-import { gamesWithArt } from '../lib/art'
+import { setPreferredTrack } from '../lib/tracks'
+import { gamesWithArt, poster } from '../lib/art'
 import VodsShell from './VodsShell.vue'
 import ManageVodButton from './ManageVodButton.vue'
 
 const props = withDefaults(
-  defineProps<{
-    vod: Vod
-    timeline: PlayableTimeline
-    /** A synthetic VOD's timeline again, for chat and the related menu (null for a plain VOD). */
-    segments?: SegmentTimeline | null
-    /** A synthetic VOD's source VODs that loaded. */
-    sources?: readonly Vod[]
-    start: Position
-    /** VOD time the timeline bar covers; defaults to the whole VOD. */
-    range?: Span
-    /** Label for part i in the picker and on the bar. */
-    partLabel?: (i: number) => string
-    /** Link to this page at VOD time t (for "copy link"). */
-    shareUrl: (t: number) => string
-    download?: DriveFile | null
-    /** Save the watch position in this browser. */
-    track?: boolean
-    /** The other version of a synthetic VOD with a compiled upload (its segments, or that one file). */
-    switchTo?: { label: string; to: string } | null
-    /** Its tracks (live recording, Twitch's VOD) when it has more than one: a switch in the settings menu. */
-    tracks?: readonly Track[]
-  }>(),
+  defineProps<
+    WatchViewProps & {
+      /** The other version of a synthetic VOD with a compiled upload (its segments, or that one file). */
+      switchTo?: { label: string; to: string } | null
+    }
+  >(),
   { download: null, track: true, segments: null, sources: () => [], switchTo: null, tracks: () => [] },
 )
 
@@ -348,7 +332,7 @@ const marks = computed<TimelineMark[]>(() =>
                     @click="seek(Math.max(c.start, range.start)); close()"
                   >
                     <template #lead>
-                      <UiPosters :games="[{ name: c.name, image: boxArt(c.image) ?? undefined, color: palette.get(c.name) }]" mode="row" :size="24" />
+                      <UiPosters :games="[poster(c, palette)]" mode="row" :size="24" />
                     </template>
                     {{ c.name }}
                     <template v-if="cutNote(c)" #trail><UiChip :title="cutNote(c)!.title">{{ cutNote(c)!.label }}</UiChip></template>

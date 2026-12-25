@@ -7,11 +7,13 @@ import { useRouter } from 'vue-router'
 import { toClock, watchPath, type DriveFile, type PartStatus, type PlayableTimeline, type Position, type SegmentTimeline, type Span, type Vod } from '../../index'
 import { useWatchPlayer } from '../../vue/index'
 import { cutNote, unplayable } from '../lib/cuts'
+import { dayMonth } from '../lib/dates'
 import type { Notify } from '../lib/notify'
 import { clamp } from '../lib/place'
 import { backToPreferred, markFailed, trackStep, type Track } from '../lib/tracks'
 import { partOffset, streamEntered } from '../lib/watch'
 import { useChatSettings } from './useChatSettings'
+import { useCountdown } from './useCountdown'
 import { useFullscreen } from './useFullscreen'
 import { useNextVod, type NextVod } from './useNextVod'
 import { useShortcuts, type Shortcut } from './useShortcuts'
@@ -162,7 +164,6 @@ export function useWatchView(props: WatchViewProps, options: { notify: Notify })
 
   // ---- related VODs ----
   const sourceById = computed(() => new Map((props.sources ?? []).map((s) => [s.id, s])))
-  const shortDate = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
   /**
    * A playthrough's streams: picking one plays it here, and the arrow beside it opens the VOD it comes from. (A merge
    * or split replaces its VODs, so those aren't listed: they lead back here.)
@@ -177,7 +178,7 @@ export function useWatchView(props: WatchViewProps, options: { notify: Notify })
         key: `${st.stream}:${st.vodId}`,
         mark: `S${st.stream + 1}`,
         title: first.label ?? src?.title ?? st.vodId,
-        sub: src ? shortDate(src.createdAt) : '',
+        sub: src ? dayMonth(src.createdAt) : '',
         range: `${toClock(first.start)}–${toClock(last.end)} of the VOD`,
         original: watchPath(src ?? { id: st.vodId, uploads: [] }, first.start),
         at: st.start,
@@ -197,8 +198,7 @@ export function useWatchView(props: WatchViewProps, options: { notify: Notify })
   /** Index into `madeOf` of the stream that's about to play, while the card is up. */
   const handoff = ref<number | null>(null)
   /** Seconds left before it goes on by itself; null once stopped. */
-  const countdown = ref<number | null>(null)
-  let countdownTimer: ReturnType<typeof setInterval> | undefined
+  const { left: countdown, start: startCountdown, stop: endCountdown } = useCountdown(() => closeHandoff(true))
   /** Set by a seek, so the time it lands on isn't taken for playing on. */
   let jumped = false
   let lastTime = time.value
@@ -215,8 +215,7 @@ export function useWatchView(props: WatchViewProps, options: { notify: Notify })
   let graceTimer: ReturnType<typeof setTimeout> | undefined
   function stopCountdown() {
     if (countdown.value === null) return
-    clearInterval(countdownTimer)
-    countdown.value = null
+    endCountdown()
     grace.value = true
     clearTimeout(graceTimer)
     graceTimer = setTimeout(() => (grace.value = false), 500)
@@ -224,22 +223,16 @@ export function useWatchView(props: WatchViewProps, options: { notify: Notify })
   function openHandoff(i: number) {
     handoff.value = i
     player.pause()
-    countdown.value = AUTO_CONTINUE
-    const until = Date.now() + AUTO_CONTINUE * 1000
-    countdownTimer = setInterval(() => {
-      countdown.value = Math.max(0, (until - Date.now()) / 1000)
-      if (countdown.value <= 0) closeHandoff(true)
-    }, 100)
+    startCountdown(AUTO_CONTINUE)
   }
   function closeHandoff(play: boolean) {
-    clearInterval(countdownTimer)
+    endCountdown()
     clearTimeout(graceTimer)
-    countdown.value = null
     grace.value = false
     handoff.value = null
     if (play) player.play()
   }
-  onScopeDispose(() => (clearInterval(countdownTimer), clearTimeout(graceTimer)))
+  onScopeDispose(() => clearTimeout(graceTimer))
   const handoffCard = computed(() => {
     const i = handoff.value
     if (i === null) return null
@@ -261,12 +254,7 @@ export function useWatchView(props: WatchViewProps, options: { notify: Notify })
     return trackStep(props.vod.id, props.tracks ?? [], props.timeline.type, t, nextOk.value, AUTO_CONTINUE)
   })
   /** Seconds left before badStep happens by itself; null once stopped (or when there's nothing to do). */
-  const badLeft = ref<number | null>(null)
-  let badTimer: ReturnType<typeof setInterval> | undefined
-  function stopBad() {
-    clearInterval(badTimer)
-    badLeft.value = null
-  }
+  const { left: badLeft, start: startBad, stop: stopBad } = useCountdown(() => runBad())
   function runBad() {
     const step = badStep.value
     stopBad()
@@ -278,17 +266,9 @@ export function useWatchView(props: WatchViewProps, options: { notify: Notify })
     () => (badStep.value ? `${partIndex.value}:${badStep.value.kind === 'switch' ? badStep.value.track.type : badStep.value.part}` : null),
     (key) => {
       stopBad()
-      const step = badStep.value
-      if (!key || !step) return
-      badLeft.value = step.seconds
-      const until = Date.now() + step.seconds * 1000
-      badTimer = setInterval(() => {
-        badLeft.value = Math.max(0, (until - Date.now()) / 1000)
-        if (badLeft.value <= 0) runBad()
-      }, 100)
+      if (key && badStep.value) startBad(badStep.value.seconds)
     },
   )
-  onScopeDispose(() => clearInterval(badTimer))
   // On a part that isn't on the viewer's track (a fallback, or a link to the other one), back to their track when it
   // has that part. Not where it already failed, so a fallback holds for its part.
   watch(

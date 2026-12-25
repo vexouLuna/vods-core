@@ -6,13 +6,15 @@
 // what was cut. A synthetic VOD with a compiled upload plays the version `?play=` names (segments or compiled), else
 // the site's default.
 import { useToast } from '@vex/ui/utils'
-import { boxArt, isFinished, isResumable, parseTimestamp, redirectTarget, resumeProgress, SegmentTimeline, Timeline, toClock, toHMS, type Position, type UploadType } from '../../index'
+import { isFinished, isResumable, parseTimestamp, redirectTarget, resumeProgress, SegmentTimeline, Timeline, toClock, toHMS, type Position, type UploadType } from '../../index'
 import { useVodsContext, useWatch } from '../../vue/index'
 import { computed, shallowRef, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import WatchView from '../components/WatchView.vue'
 import { site } from '../site'
-import { cutNote } from '../lib/cuts'
+import { poster } from '../lib/art'
+import { cutInFull, cutNote } from '../lib/cuts'
+import { dayMonth, fullDate } from '../lib/dates'
 import { timelineHas, trackLabel, type Track } from '../lib/tracks'
 import { kindLabel } from '../lib/listQuery'
 import VodsShell from '../components/VodsShell.vue'
@@ -61,6 +63,9 @@ const tracks = computed<Track[]>(() => {
   return list.length > 1 ? list : []
 })
 
+/** `?t=` in seconds, 0 without one. */
+const queryT = () => parseTimestamp(typeof route.query.t === 'string' ? route.query.t : null)
+
 // Old links to a VOD that now plays inside another one: the later half of a merged broadcast, or an original a
 // synthetic VOD replaces (merge or split). Same route type, same moment, and this browser's progress on the old id
 // carries over.
@@ -73,7 +78,7 @@ watch(
     const v = vod.value
     if (!m || !v) return
     const from = props.id
-    let t = parseTimestamp(typeof route.query.t === 'string' ? route.query.t : null)
+    let t = queryT()
     if (!t) {
       const saved = await progress.get(from).catch(() => null)
       if (saved && isResumable(saved)) t = saved.t
@@ -92,7 +97,7 @@ watch(
   async (tl) => {
     start.value = null
     if (!tl || tl.isEmpty || moved.value) return
-    const t = parseTimestamp(typeof route.query.t === 'string' ? route.query.t : null)
+    const t = queryT()
     const part = Number(route.query.part) || null
     if (!t && !part) {
       const saved = await progress.get(props.id).catch(() => null)
@@ -111,10 +116,7 @@ watch(
 )
 
 /** Nothing left to play: every chapter was cut (or is a merge's gap). */
-const fullyCut = computed(() => {
-  const ch = vod.value?.chapters ?? []
-  return ch.length > 0 && ch.every((c) => c.restricted)
-})
+const fullyCut = computed(() => !!vod.value && cutInFull(vod.value))
 
 /** The other upload set, when this one is empty but that one isn't. */
 const other = computed(() => {
@@ -132,7 +134,7 @@ const partLabel = computed(() => {
   const seg = segments.value
   const streams = seg?.streams() ?? []
   if (!seg || streams.length < 2) return undefined
-  const day = new Map(sources.value.map((v) => [v.id, v.createdAt.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })]))
+  const day = new Map(sources.value.map((v) => [v.id, dayMonth(v.createdAt)]))
   const videos = new Map<number, number>()
   timeline.value?.partSpans().forEach((_, i) => {
     const at = seg.clipInStream(i)
@@ -199,10 +201,10 @@ watchEffect(() => {
       </UiEmptyState>
       <section class="cut vods-panel vx-glass-rim" aria-label="What was cut">
         <ManageVodButton :id="vod.id" class="manage" />
-        <div class="vods-eyebrow">What was cut · {{ vod.createdAt.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }}</div>
+        <div class="vods-eyebrow">What was cut · {{ fullDate(vod.createdAt) }}</div>
         <ol class="cut-list">
           <li v-for="(c, i) in vod.chapters" :key="i" class="cut-row">
-            <UiPosters :games="[{ name: c.name, image: boxArt(c.image) ?? undefined }]" mode="row" :size="22" />
+            <UiPosters :games="[poster(c)]" mode="row" :size="22" />
             <span class="name">{{ c.name }}</span>
             <span class="vods-mono vods-muted">{{ toClock(c.start) }} · {{ toClock(c.end - c.start) }}</span>
             <UiChip v-if="cutNote(c)" :title="cutNote(c)!.title">{{ cutNote(c)!.label }}</UiChip>
