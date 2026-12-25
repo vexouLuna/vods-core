@@ -78,6 +78,11 @@ export function isResumable(p: Progress, opts: ResumeOptions = {}): boolean {
   return resumeAt(p, opts) !== null
 }
 
+/** The entry kept for a save: whole seconds, stamped now unless it says when. */
+export function toEntry(p: Omit<Progress, 'updatedAt'> & { updatedAt?: number }): Progress {
+  return { vodId: p.vodId, t: Math.floor(p.t), duration: Math.floor(p.duration), updatedAt: p.updatedAt ?? Date.now() }
+}
+
 function defaultStorage(): KeyValueStorage | null {
   try {
     return globalThis.localStorage ?? null
@@ -128,7 +133,7 @@ export class LocalProgressStore implements ProgressStore {
 
   async set(p: Omit<Progress, 'updatedAt'> & { updatedAt?: number }): Promise<SaveStatus> {
     const all = this.read()
-    const entry: Progress = { vodId: p.vodId, t: Math.floor(p.t), duration: Math.floor(p.duration), updatedAt: p.updatedAt ?? Date.now() }
+    const entry = toEntry(p)
     // A finished entry is kept: should the VOD grow (a playthrough's new stream), it resumes where that starts.
     if (entry.t < this.minT) {
       // Back at the start (a restart): nothing worth resuming.

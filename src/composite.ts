@@ -12,6 +12,7 @@ import {
   chapterAt,
   cutAt,
   pickUploadType,
+  resolveStart,
   restrictedSpans,
   Timeline,
   type PlayableTimeline,
@@ -233,10 +234,7 @@ export class SegmentTimeline implements PlayableTimeline {
   }
 
   resolveStart(opts: { t?: number | null; part?: number | null } = {}): Position {
-    if (this.isEmpty) return { index: -1, offset: 0 }
-    if (opts.t && opts.t > 0) return this.locate(opts.t)
-    const index = opts.part ? this.indexOfPart(opts.part) : -1
-    return index !== -1 ? { index, offset: this.partStart(index) } : { index: 0, offset: this.partStart(0) }
+    return resolveStart(this, opts)
   }
 
   partSpans(): Span[] {

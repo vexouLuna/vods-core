@@ -1,7 +1,7 @@
 // Watch progress kept with the viewer's account (vex-auth's /v2/progress), so it follows them between
 // browsers. Signed out, or when the service can't be reached, it falls back to the browser's LocalProgressStore;
 // merge() moves those local entries to the account (newest wins per VOD) once someone signs in.
-import { LocalProgressStore, type Progress, type ProgressStore, type SaveStatus } from './progress'
+import { LocalProgressStore, toEntry, type Progress, type ProgressStore, type SaveStatus } from './progress'
 
 /** The signed-in account, as `@vex/ui/account`'s Account provides it. */
 export interface AccountLink {
@@ -59,7 +59,7 @@ export class AccountProgressStore implements ProgressStore {
 
   async set(p: Omit<Progress, 'updatedAt'> & { updatedAt?: number }): Promise<SaveStatus> {
     if (!this.account.signedIn()) return this.local.set(p)
-    const entry: Progress = { vodId: p.vodId, t: Math.floor(p.t), duration: Math.floor(p.duration), updatedAt: p.updatedAt ?? Date.now() }
+    const entry = toEntry(p)
     // Back at the start: nothing worth resuming (the same rule as the local store). Finished entries are kept.
     if (entry.t < this.minT) return (await this.removed(p.vodId)) ? 'saved' : 'local'
     try {
