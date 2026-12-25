@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { normalizeVod } from '../src/api/normalize'
 import type { RawVod } from '../src/api/types'
 import { redirectTarget, SegmentTimeline, sourceIds, supersededTarget } from '../src/composite'
-import { WatchPlayer, YT_STATE, type PlayerLike } from '../src/player'
+import { WatchPlayer, YT_STATE } from '../src/player'
 import type { Chapter, Segment, Vod } from '../src/types'
-import { fixtureVod, makeVod } from './helpers'
+import { fakePlayer, fixtureVod, makeVod } from './helpers'
 
 const seg = (vodId: string, start: number, end: number, at: number, stream = 0): Segment => ({ vodId, start, end, at, label: null, stream })
 const source = (id: string, duration: number, parts: number[], chapters: Partial<Chapter>[] = []): Vod => {
@@ -187,29 +187,6 @@ describe('normalize and redirects', () => {
 describe('WatchPlayer on a SegmentTimeline', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
-
-  function fakePlayer() {
-    const state = { id: '', t: 0, s: YT_STATE.UNSTARTED as number }
-    const player: PlayerLike & { state: typeof state } = {
-      state,
-      loadVideoById: vi.fn((id: string, start = 0) => Object.assign(state, { id, t: start, s: YT_STATE.PLAYING })),
-      cueVideoById: vi.fn((id: string, start = 0) => Object.assign(state, { id, t: start, s: YT_STATE.CUED })),
-      seekTo: vi.fn((t: number) => (state.t = t)),
-      playVideo: vi.fn(() => (state.s = YT_STATE.PLAYING)),
-      pauseVideo: vi.fn(() => (state.s = YT_STATE.PAUSED)),
-      getCurrentTime: () => state.t,
-      getPlayerState: () => state.s,
-      mute: vi.fn(),
-      unMute: vi.fn(),
-      isMuted: () => false,
-      setVolume: vi.fn(),
-      getVolume: () => 100,
-      setPlaybackRate: vi.fn(),
-      getPlaybackRate: () => 1,
-      destroy: vi.fn(),
-    }
-    return player
-  }
 
   it('moves on when a clip ends inside its video, seeking when the next clip is the same video', () => {
     const tl = new SegmentTimeline(synthetic([seg('a', 600, 1200, 0), seg('a', 2000, 2400, 600), seg('b', 0, 100, 1000)]), [A, B])

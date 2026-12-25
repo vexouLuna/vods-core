@@ -26,11 +26,8 @@ export interface VodsConfigInput {
 
 export const DEFAULT_PART_DURATION = 3 * 3600
 
-function toNumber(value: string | number | undefined, name: string, fallback?: number): number {
-  if (value === undefined || value === '') {
-    if (fallback === undefined) throw new Error(`vods config: ${name} is required`)
-    return fallback
-  }
+function toNumber(value: string | number | undefined, name: string, fallback: number): number {
+  if (value === undefined || value === '') return fallback
   const n = typeof value === 'number' ? value : Number(value.trim())
   if (!Number.isFinite(n) || n <= 0) throw new Error(`vods config: ${name} must be a positive number, got ${JSON.stringify(value)}`)
   return n

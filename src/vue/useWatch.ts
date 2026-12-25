@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import { pickSyntheticUploadType, SegmentTimeline, sourceIds } from '../composite'
+import { SegmentTimeline, sourceIds } from '../composite'
 import { pickUploadType, Timeline, type PlayableTimeline } from '../timeline'
 import type { UploadType, Vod } from '../types'
 import { useVodsContext } from './context'
@@ -55,7 +55,7 @@ export function useWatch(
   /** Set on a synthetic VOD (for chat and the segment marks), also while its compiled file plays: both run on its time. */
   const segments = computed(() => {
     const v = vod.value
-    return v?.synthetic ? new SegmentTimeline(v, sources.value, pickSyntheticUploadType(sources.value, toValue(type)), opts) : null
+    return v?.synthetic ? new SegmentTimeline(v, sources.value, toValue(type), opts) : null
   })
   const timeline = computed<PlayableTimeline | null>(() => {
     const v = vod.value

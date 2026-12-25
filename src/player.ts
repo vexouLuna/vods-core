@@ -282,8 +282,8 @@ export class WatchPlayer {
 
   /** The current part is done: on to the next, or the end. */
   private advance(): void {
-    const next = this.index + 1 < this.timeline.uploads.length ? this.index + 1 : -1
-    if (next !== -1) return this.go(this.startOf(next), true)
+    const next = this.index + 1
+    if (next < this.timeline.uploads.length) return this.go(this.startOf(next), true)
     if (this.player?.getPlayerState() === YT_STATE.PLAYING) this.player.pauseVideo()
     this.stopTicking()
     this.emit('ended')

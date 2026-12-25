@@ -85,6 +85,14 @@ export function cutAt(cuts: readonly Span[], t: number): Span | null {
   return cuts.find((s) => t >= s.start && t < s.end) ?? null
 }
 
+/** Where playback starts for a watch URL: `?t=` (VOD time) wins, else `?part=` from its beginning, else the start. */
+export function resolveStart(tl: PlayableTimeline, opts: { t?: number | null; part?: number | null } = {}): Position {
+  if (tl.isEmpty) return { index: -1, offset: 0 }
+  if (opts.t && opts.t > 0) return tl.locate(opts.t)
+  const index = Math.max(0, opts.part ? tl.indexOfPart(opts.part) : 0)
+  return { index, offset: tl.partStart(index) }
+}
+
 /** Restricted chapters as sorted, merged spans. */
 export function restrictedSpans(chapters: readonly Chapter[]): Span[] {
   const spans = chapters
@@ -238,17 +246,9 @@ export class Timeline implements PlayableTimeline {
     return part >= 1 && part <= this.uploads.length ? part - 1 : -1
   }
 
-  /**
-   * Where playback starts for a watch URL: `?t=` (VOD time) wins, else `?part=` from its beginning, else the start.
-   */
+  /** Where playback starts for a watch URL (see resolveStart). */
   resolveStart(opts: { t?: number | null; part?: number | null } = {}): Position {
-    if (this.isEmpty) return { index: -1, offset: 0 }
-    if (opts.t && opts.t > 0) return this.locate(opts.t)
-    if (opts.part) {
-      const index = this.indexOfPart(opts.part)
-      if (index !== -1) return { index, offset: 0 }
-    }
-    return { index: 0, offset: 0 }
+    return resolveStart(this, opts)
   }
 
   /** Uploads play whole. */

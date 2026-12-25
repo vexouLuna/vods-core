@@ -25,11 +25,6 @@ export interface UseChatOptions extends ReplayOptions {
   segments?: MaybeRefOrGetter<Pick<SegmentTimeline, 'segmentAt'> | null | undefined>
 }
 
-/**
- * Chat replay synced to the player. The chat clock is VOD time minus the viewer's offset; comments are resolved to
- * tokens (emotes, badges) as they arrive. Emotes and badges load once per VOD and never block chat. On a synthetic VOD
- * each segment is its source VOD's chat: moving into another segment starts that one's like a new VOD.
- */
 // The channel's and Twitch's global badges don't change per VOD: fetched once per client (a failure is retried next
 // time).
 const badgeRequests = new WeakMap<ArchiveClient, Promise<RawBadges>>()
@@ -54,6 +49,11 @@ export function chatSourceFor(pref: ChatSource | 'auto', sources: ChatSources | 
   return sources[pref] === 0 && sources[other] > 0 ? other : pref
 }
 
+/**
+ * Chat replay synced to the player. The chat clock is VOD time minus the viewer's offset; comments are resolved to
+ * tokens (emotes, badges) as they arrive. Emotes and badges load once per VOD and never block chat. On a synthetic VOD
+ * each segment is its source VOD's chat: moving into another segment starts that one's like a new VOD.
+ */
 export function useChat(opts: UseChatOptions) {
   const { client, fetch } = useVodsContext()
   const messages = shallowRef<ChatMessage[]>([])
