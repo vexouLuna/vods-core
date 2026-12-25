@@ -68,7 +68,7 @@ export function percent(share: number): string {
   return `${p === 0 || p === 100 ? p.toFixed(0) : p.toFixed(1)}%`
 }
 
-const vodsWord = (n: number) => `${n} VOD${n === 1 ? '' : 's'}`
+export const vodsWord = (n: number) => `${n} VOD${n === 1 ? '' : 's'}`
 
 /** How much of the archive is on YouTube, and how many VODs have a problem there. The page adds when it was checked. */
 export function youtubeCheckLine(v: YoutubeVideos): HealthLine {

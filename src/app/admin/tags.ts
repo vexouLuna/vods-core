@@ -206,8 +206,7 @@ export function tagChanges(saved: RawTag[], drafts: TagDraft[]) {
     ? Math.max(1, body.filter((t, i) => savedJson.get(t.name) !== now[i]).length + saved.filter((t) => !names.has(t.name)).length)
     : 0
   /** The drafts that differ from their saved tag (by name; a new one always does), for the rows' unsaved dot. */
-  const savedByName = new Map(saved.map((t) => [t.name, JSON.stringify(inputOf(t))]))
-  const dirty = new Set(drafts.filter((d, i) => !d.saved || savedByName.get(body[i]!.name) !== now[i]).map((d) => d.key))
+  const dirty = new Set(drafts.filter((d, i) => !d.saved || savedJson.get(body[i]!.name) !== now[i]).map((d) => d.key))
   return { body, errors, changed, count, dirty }
 }
 

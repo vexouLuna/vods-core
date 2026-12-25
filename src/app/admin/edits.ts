@@ -1,9 +1,10 @@
 // Editing a VOD's chapters and uploads: draft rows for the forms, the same checks the worker makes (so mistakes show
 // next to the row before saving), and the request bodies. Pure functions; the pages hold the drafts.
-import { boxArt, normalizeVod, toClock, toSeconds, type RawChapter, type RawDrive, type RawUpload } from '../../index'
+import { normalizeVod, toClock, toSeconds, type RawChapter, type RawDrive, type RawUpload } from '../../index'
 import type { AdminVod, CensorAudio, CensorCover, CensorRange, CensorRegion, ChapterEdit, VodPatch, YoutubeEdit } from './api'
 import { GAP_LABEL } from '../lib/cuts'
 import { isAutoTag, vodTags } from '../lib/vodTags'
+import { censorText } from './preview/censorRender'
 
 let nextKey = 1
 const key = () => nextKey++
@@ -59,39 +60,26 @@ function nextSpan(rows: readonly { end: number }[], duration: number): { start: 
   return { start, end: Math.max(start + 1, duration) }
 }
 
-/**
- * Problems per row (by key) in a list of time spans, matching the worker's checks: start ≥ 0, length > 0, inside the
- * VOD, and no overlap with the row before it once sorted (`noun` names that row). `check` runs first, for checks of
- * its own. Unsorted rows are fine here; they're sorted on save.
- */
-function spanErrors<R extends { key: number; start: number; end: number }>(
-  rows: readonly R[],
-  duration: number,
-  noun: string,
-  check?: (r: R) => string | null,
-): Map<number, string> {
-  const errors = new Map<number, string>()
-  let prev: R | null = null
-  for (const r of [...rows].sort((a, b) => a.start - b.start)) {
-    const own = check?.(r)
-    if (own) errors.set(r.key, own)
-    else if (!Number.isFinite(r.start) || r.start < 0) errors.set(r.key, 'Start must be a time ≥ 0:00.')
-    else if (!Number.isFinite(r.end) || r.end <= r.start) errors.set(r.key, 'End must be after the start.')
-    else if (duration > 0 && r.end > duration + 1) errors.set(r.key, `Ends after the VOD (${toClock(duration)}).`)
-    else if (prev && r.start < prev.end - 0.001) errors.set(r.key, `Overlaps the ${noun} before it (ends ${toClock(prev.end)}).`)
-    prev = r
-  }
-  return errors
-}
-
 /** A new chapter after the last one (or at 0), running to the end of the VOD. */
 export function newChapter(rows: readonly ChapterDraft[], duration: number): ChapterDraft {
   return { key: key(), name: null, gameId: null, imageTemplate: null, ...nextSpan(rows, duration), restricted: false }
 }
 
-/** Problems per chapter (by key), as `spanErrors` checks them. */
+/**
+ * Problems per chapter (by key), matching the worker's checks: start ≥ 0, length > 0, inside the VOD, and no overlap
+ * with the one before it once sorted. Unsorted rows are fine here; they're sorted on save.
+ */
 export function chapterErrors(rows: readonly ChapterDraft[], duration: number): Map<number, string> {
-  return spanErrors(rows, duration, 'chapter')
+  const errors = new Map<number, string>()
+  let prev: ChapterDraft | null = null
+  for (const r of [...rows].sort((a, b) => a.start - b.start)) {
+    if (!Number.isFinite(r.start) || r.start < 0) errors.set(r.key, 'Start must be a time ≥ 0:00.')
+    else if (!Number.isFinite(r.end) || r.end <= r.start) errors.set(r.key, 'End must be after the start.')
+    else if (duration > 0 && r.end > duration + 1) errors.set(r.key, `Ends after the VOD (${toClock(duration)}).`)
+    else if (prev && r.start < prev.end - 0.001) errors.set(r.key, `Overlaps the chapter before it (ends ${toClock(prev.end)}).`)
+    prev = r
+  }
+  return errors
 }
 
 export function chapterEdits(rows: readonly ChapterDraft[]): ChapterEdit[] {
@@ -344,7 +332,7 @@ export function censorEdits(rows: readonly CensorDraft[]): CensorRange[] {
       video: r.video === 'none' ? null : r.video,
       ...(r.video === 'color' ? { color: r.color.toLowerCase() } : {}),
       ...(r.region && r.video !== 'none' ? { region: { x: round4(r.region.x), y: round4(r.region.y), w: round4(r.region.w), h: round4(r.region.h) } } : {}),
-      ...(r.video !== 'none' && r.text.trim() ? { text: r.text.trim().replace(/\s+/g, ' ') } : {}),
+      ...(r.video !== 'none' && r.text.trim() ? { text: censorText(r.text) } : {}),
       mute: r.sound !== 'none',
       ...(r.sound === 'muffle' ? { audio: 'muffle' as const } : {}),
       ...(r.sound === 'song' ? { audio: 'song' as const, song: r.song, volume: Math.round(r.volume) / 100 } : {}),

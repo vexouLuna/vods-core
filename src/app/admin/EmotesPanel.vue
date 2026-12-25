@@ -56,8 +56,8 @@ const tabs = computed<Option<SetKey>[]>(() => sets.value.map((s) => ({ value: s.
 const current = computed(() => sets.value.find((s) => s.key === shown.value)!)
 const preview = computed(() =>
   (current.value.emotes ?? [])
-    .map((e) => ({ code: e.name ?? e.code ?? '?', img: emoteImage({ provider: current.value.provider, id: String(e.id) }) }))
-    .slice(0, 400),
+    .slice(0, 400)
+    .map((e) => ({ code: e.name ?? e.code ?? '?', img: emoteImage({ provider: current.value.provider, id: String(e.id) }) })),
 )
 const empty = computed(() => sets.value.filter((s) => !s.emotes?.length).map((s) => s.label))
 

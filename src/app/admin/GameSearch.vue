@@ -9,7 +9,7 @@ import type { TwitchGame } from './api'
 import type { GameValue } from './edits'
 import { admin } from './session'
 
-const props = defineProps<{ label?: string; invalid?: boolean; freeText?: boolean; blank?: string }>()
+const props = defineProps<{ label?: string; freeText?: boolean; blank?: string }>()
 const model = defineModel<GameValue>({ required: true })
 
 const open = ref(false)
@@ -96,7 +96,7 @@ function onBlur(e: FocusEvent) {
 </script>
 
 <template>
-  <div class="game" :class="{ 'is-invalid': props.invalid }" @focusout="onBlur">
+  <div class="game" @focusout="onBlur">
     <button v-if="!open && blank" type="button" class="current vods-input" :aria-label="blank" @click="start">
       <span class="name vods-muted">{{ blank }}</span>
     </button>
@@ -110,7 +110,6 @@ function onBlur(e: FocusEvent) {
         ref="input"
         v-model="query"
         class="search"
-        :invalid="props.invalid"
         role="combobox"
         :aria-label="`Search Twitch categories for ${label ?? 'this chapter'}`"
         aria-autocomplete="list"
@@ -147,7 +146,6 @@ function onBlur(e: FocusEvent) {
 <style scoped>
 .game { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; }
 .current { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; text-align: left; cursor: pointer; }
-.is-invalid .current { border-color: var(--vods-bad); }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .art { width: 18px; height: 24px; border-radius: 2px; flex: none; object-fit: cover; }
 .ph { background: var(--vods-line); }

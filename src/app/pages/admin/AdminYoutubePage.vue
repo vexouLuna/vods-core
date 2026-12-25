@@ -1,34 +1,16 @@
 <script setup lang="ts">
 // /manage/youtube: every problem the last YouTube check found (GET /admin/youtube/videos), the last two weeks' first and
 // then the older ones, which the overview leaves out. Some of those will never be fixed (a removed upload of an old VOD).
-import { useToast } from '@vex/ui/utils'
 import { timeAgo } from '../../lib/time'
-import { computed, onMounted, ref } from 'vue'
-import { usePoll } from '@vex/platform-web/vue'
-import { errorText } from '@vex/platform-web'
-import { RECENT_PROBLEM_DAYS, splitProblems, youtubeCheckMessage } from '../../admin/health'
+import { computed, onMounted } from 'vue'
+import { RECENT_PROBLEM_DAYS, splitProblems } from '../../admin/health'
 import ManageShell from '../../admin/ManageShell.vue'
 import YoutubeProblems from '../../admin/YoutubeProblems.vue'
-import { admin } from '../../admin/session'
+import { useYoutubeCheck } from '../../admin/useYoutubeCheck'
 import { site } from '../../site'
 
-const toast = useToast()
-const { data, error, loading, refresh } = usePoll((signal) => admin.youtubeVideos(signal), 60_000)
+const { data, error, refresh, checking, check } = useYoutubeCheck()
 const split = computed(() => splitProblems(data.value?.last))
-const checking = ref(false)
-async function check() {
-  checking.value = true
-  try {
-    const res = await admin.checkYoutubeVideos()
-    data.value = res
-    if (res.last) toast.show(youtubeCheckMessage(res.last), { duration: 4000 })
-  } catch (e) {
-    toast.show(`Couldn't check the uploads on YouTube: ${errorText(e)}`, { kind: 'error', duration: 6000 })
-    void refresh()
-  } finally {
-    checking.value = false
-  }
-}
 onMounted(() => (document.title = `YouTube uploads · Manage · ${site.name}`))
 </script>
 

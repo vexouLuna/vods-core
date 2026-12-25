@@ -40,6 +40,8 @@ function miniFit(d: TagDraft) {
   const { scale, x, y } = fitMark(previewOf(d, vodsConfig.apiBase), { w: 66, h: 24 })
   return { transform: `translate(${x + 2}px, ${y + 2}px) scale(${scale})` }
 }
+/** A chip tag in its color, when that is one. */
+const chipStyle = (d: TagDraft) => (previewOf(d, vodsConfig.apiBase).color ? { color: d.color, borderColor: d.color } : undefined)
 
 const data = ref<SiteTags | null>(null)
 const loadError = ref<string | null>(null)
@@ -126,21 +128,18 @@ async function upload(d: TagDraft, ev: Event) {
   input.value = ''
   if (!file) return
   if (file.size > MAX_SVG) return toast.show(`${file.name} is over 64 KB`, { kind: 'error', duration: 5000 })
-  shaping.value = d.name
-  try {
-    takeShape(d, await admin.uploadTagShape(d.name, file.type ? file : new Blob([file], { type: 'image/svg+xml' })))
-    toast.show(`New shape for ${d.label || d.name}`, { duration: 3000 })
-  } catch (e) {
-    toast.show(errorText(e), { kind: 'error', duration: 5000 })
-  } finally {
-    shaping.value = null
-  }
+  await changeShape(
+    d,
+    () => admin.uploadTagShape(d.name, file.type ? file : new Blob([file], { type: 'image/svg+xml' })),
+    () => `New shape for ${d.label || d.name}`,
+  )
 }
-async function dropShape(d: TagDraft) {
+const dropShape = (d: TagDraft) => changeShape(d, () => admin.deleteTagShape(d.name), () => `${d.label || d.name} is a placeholder again`)
+async function changeShape(d: TagDraft, send: () => Promise<SiteTags>, done: () => string) {
   shaping.value = d.name
   try {
-    takeShape(d, await admin.deleteTagShape(d.name))
-    toast.show(`${d.label || d.name} is a placeholder again`, { duration: 3000 })
+    takeShape(d, await send())
+    toast.show(done(), { duration: 3000 })
   } catch (e) {
     toast.show(errorText(e), { kind: 'error', duration: 5000 })
   } finally {
@@ -193,7 +192,7 @@ onMounted(() => {
               >
                 <span class="mini" aria-hidden="true">
                   <span v-if="d.drawn" class="mini-mark" :style="miniFit(d)"><TagMark :tag="previewOf(d, vodsConfig.apiBase)" /></span>
-                  <UiChip v-else :style="previewOf(d, vodsConfig.apiBase).color ? { color: d.color, borderColor: d.color } : undefined">{{ d.label || d.name || 'tag' }}</UiChip>
+                  <UiChip v-else :style="chipStyle(d)">{{ d.label || d.name || 'tag' }}</UiChip>
                 </span>
                 <span class="who">
                   <strong class="vods-mono">{{ d.name || 'new tag' }}</strong>
@@ -220,7 +219,7 @@ onMounted(() => {
                 <UiChip
                   v-if="!d.drawn"
                   class="chip"
-                  :style="previewOf(d, vodsConfig.apiBase).color ? { color: d.color, borderColor: d.color } : undefined"
+                  :style="chipStyle(d)"
                 >{{ d.label || d.name || 'tag' }}</UiChip>
                 <span v-if="d.auto" class="auto" title="Set automatically; can't be removed">AUTO</span>
                 <UiButton v-else size="sm" variant="ghost" @click="remove(d)">Remove</UiButton>
